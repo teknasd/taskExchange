@@ -1,0 +1,62 @@
+{
+  "description": "Classify the sentiment of this customer feedback into one of: positive, neutral, negative. Text: \"Delivery was late and the package was damaged, but support refunded me quickly.\" Return JSON with keys label and confidence.",
+  "task_type": "classification",
+  "required_capabilities": [
+    "classification"
+  ],
+  "constraints": {
+    "max_budget": 0.03,
+    "max_latency": 8.0,
+    "min_confidence": 0.3
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "label",
+      "confidence"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:31:26.326028+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:31:21.419116+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:31:24.927878+00:00",
+      "winner_agent_id": "extractor",
+      "auction_bid_count": 3,
+      "auction_eligible_count": 3
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:31:24.928804+00:00",
+      "winner_agent_id": "extractor"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:26.324882+00:00",
+      "winner_agent_id": "extractor",
+      "last_score": 4.016118700732065,
+      "last_actual_cost_usd": 0.000729,
+      "last_actual_latency_s": 1.3944574479974108
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:26.326028+00:00",
+      "winner_agent_id": "extractor",
+      "last_score": 4.016118700732065,
+      "last_actual_cost_usd": 0.000729,
+      "last_actual_latency_s": 1.3944574479974108
+    }
+  ],
+  "winner_agent_id": "extractor",
+  "auction_bid_count": 3,
+  "auction_eligible_count": 3,
+  "last_score": 4.016118700732065,
+  "last_actual_cost_usd": 0.000729,
+  "last_actual_latency_s": 1.3944574479974108
+}

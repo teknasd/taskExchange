@@ -1,0 +1,63 @@
+{
+  "description": "Extract product name, brand, net quantity, and flavor from: \"Lay's Classic Potato Chips 7.75 oz\". Return JSON with keys product_name, brand, net_quantity, flavor.",
+  "task_type": "extraction",
+  "required_capabilities": [
+    "extraction"
+  ],
+  "constraints": {
+    "max_budget": 0.05,
+    "max_latency": 12.0,
+    "min_confidence": 0.2
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "Lay",
+      "Potato",
+      "7.75"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:31:49.147299+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:31:44.688634+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:31:47.157938+00:00",
+      "winner_agent_id": "extractor",
+      "auction_bid_count": 3,
+      "auction_eligible_count": 3
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:31:47.158590+00:00",
+      "winner_agent_id": "extractor"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:49.145352+00:00",
+      "winner_agent_id": "extractor",
+      "last_score": 4.084599707607654,
+      "last_actual_cost_usd": 0.001161,
+      "last_actual_latency_s": 1.9843766310004867
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:49.147299+00:00",
+      "winner_agent_id": "extractor",
+      "last_score": 4.084599707607654,
+      "last_actual_cost_usd": 0.001161,
+      "last_actual_latency_s": 1.9843766310004867
+    }
+  ],
+  "winner_agent_id": "extractor",
+  "auction_bid_count": 3,
+  "auction_eligible_count": 3,
+  "last_score": 4.084599707607654,
+  "last_actual_cost_usd": 0.001161,
+  "last_actual_latency_s": 1.9843766310004867
+}

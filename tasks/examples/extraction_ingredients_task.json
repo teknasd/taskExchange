@@ -1,0 +1,64 @@
+{
+  "description": "Extract product_name, brand, net_quantity, and ingredients from: \"Kellogg's Frosted Flakes Cereal 21.7 oz - Ingredients: milled corn, sugar, malt flavor, salt.\" Return JSON with keys product_name, brand, net_quantity, ingredients.",
+  "task_type": "extraction",
+  "required_capabilities": [
+    "extraction"
+  ],
+  "constraints": {
+    "max_budget": 0.06,
+    "max_latency": 12.0,
+    "min_confidence": 0.3
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "Kellogg",
+      "21.7",
+      "corn",
+      "sugar"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:31:39.913320+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:31:35.134658+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:31:37.498787+00:00",
+      "winner_agent_id": "extractor",
+      "auction_bid_count": 3,
+      "auction_eligible_count": 3
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:31:37.499687+00:00",
+      "winner_agent_id": "extractor"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:39.909966+00:00",
+      "winner_agent_id": "extractor",
+      "last_score": 4.177541827022427,
+      "last_actual_cost_usd": 0.0015149999999999999,
+      "last_actual_latency_s": 2.405693090004206
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:39.913320+00:00",
+      "winner_agent_id": "extractor",
+      "last_score": 4.177541827022427,
+      "last_actual_cost_usd": 0.0015149999999999999,
+      "last_actual_latency_s": 2.405693090004206
+    }
+  ],
+  "winner_agent_id": "extractor",
+  "auction_bid_count": 3,
+  "auction_eligible_count": 3,
+  "last_score": 4.177541827022427,
+  "last_actual_cost_usd": 0.0015149999999999999,
+  "last_actual_latency_s": 2.405693090004206
+}

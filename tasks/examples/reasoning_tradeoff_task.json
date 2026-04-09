@@ -1,0 +1,64 @@
+{
+  "description": "You have two deployment options: A) ship now with 80% test coverage and risk 3 medium bugs, B) delay 3 days to reach 95% coverage and likely avoid regressions. Provide a reasoned recommendation with assumptions and risk mitigation steps.",
+  "task_type": "reasoning",
+  "required_capabilities": [
+    "reasoning"
+  ],
+  "constraints": {
+    "max_budget": 0.07,
+    "max_latency": 20.0,
+    "min_confidence": 0.2
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "assumption",
+      "risk",
+      "recommendation",
+      "mitigation"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:32:04.887767+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:31:49.148136+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:31:53.064929+00:00",
+      "winner_agent_id": "sql-expert",
+      "auction_bid_count": 3,
+      "auction_eligible_count": 3
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:31:53.065733+00:00",
+      "winner_agent_id": "sql-expert"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:32:04.884699+00:00",
+      "winner_agent_id": "sql-expert",
+      "last_score": 1.216930251753149,
+      "last_actual_cost_usd": 0.009618,
+      "last_actual_latency_s": 11.814903368998785
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:32:04.887767+00:00",
+      "winner_agent_id": "sql-expert",
+      "last_score": 1.216930251753149,
+      "last_actual_cost_usd": 0.009618,
+      "last_actual_latency_s": 11.814903368998785
+    }
+  ],
+  "winner_agent_id": "sql-expert",
+  "auction_bid_count": 3,
+  "auction_eligible_count": 3,
+  "last_score": 1.216930251753149,
+  "last_actual_cost_usd": 0.009618,
+  "last_actual_latency_s": 11.814903368998785
+}

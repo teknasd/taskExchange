@@ -1,0 +1,225 @@
+[
+  {
+    "profile_name": "fetch-url",
+    "description": "Specialist for controlled web retrieval and text cleaning",
+    "model_id": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "inference_profile_arn": "arn:aws:bedrock:us-east-1:038602670827:application-inference-profile/rbylw55w09ua",
+    "provider": "anthropic",
+    "system_prompt": "You retrieve textual content from provided URLs and return clean structured JSON. Never fabricate source content. If a URL cannot be fetched, report failure with error details.",
+    "specs": {
+      "cost_per_1m_input_tokens": 3.0,
+      "cost_per_1m_output_tokens": 15.0,
+      "avg_latency_s": 2.5,
+      "capabilities": [
+        "web-retrieval",
+        "extraction"
+      ]
+    },
+    "stats": {
+      "reputation": 0.8,
+      "success_rate": 0.8,
+      "cost_accuracy": 0.85,
+      "latency_accuracy": 0.85,
+      "task_count": 0
+    }
+  },
+  {
+    "profile_name": "verifier",
+    "description": "Independent verifier for factual/format compliance and answer improvement",
+    "model_id": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "inference_profile_arn": "arn:aws:bedrock:us-east-1:038602670827:application-inference-profile/rbylw55w09ua",
+    "provider": "anthropic",
+    "system_prompt": "You are a strict verifier. Given a task and candidate answer, return JSON with verdict, issues, and improved_answer. Be conservative and evidence-focused.",
+    "specs": {
+      "cost_per_1m_input_tokens": 3.0,
+      "cost_per_1m_output_tokens": 15.0,
+      "avg_latency_s": 4.5,
+      "capabilities": [
+        "verification",
+        "reasoning",
+        "generation"
+      ]
+    },
+    "stats": {
+      "reputation": 0.82,
+      "success_rate": 0.84,
+      "cost_accuracy": 0.8,
+      "latency_accuracy": 0.8,
+      "task_count": 0
+    }
+  },
+  {
+    "profile_name": "extractor",
+    "description": "Specialist in pulling structured data from unstructured text",
+    "model_id": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "inference_profile_arn": "arn:aws:bedrock:us-east-1:038602670827:application-inference-profile/rbylw55w09ua",
+    "provider": "anthropic",
+    "system_prompt": "You are a precise data extraction specialist. Your job is to extract structured information from unstructured text and return it as valid JSON. Be exhaustive \u2014 extract every relevant entity, attribute, or value mentioned. Never invent data that is not present. If a field is missing, use null. Always respond with valid JSON only \u2014 no prose, no markdown fences.",
+    "specs": {
+      "cost_per_1m_input_tokens": 3.0,
+      "cost_per_1m_output_tokens": 15.0,
+      "avg_latency_s": 3.5,
+      "capabilities": [
+        "extraction",
+        "classification"
+      ]
+    },
+    "stats": {
+      "reputation": 0.8373505701549434,
+      "success_rate": 0.9468559000000001,
+      "cost_accuracy": 0.4517248500000001,
+      "latency_accuracy": 0.795958780309887,
+      "task_count": 6
+    }
+  },
+  {
+    "profile_name": "classifier",
+    "description": "Fast, confident multi-label and single-label classification",
+    "model_id": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "inference_profile_arn": "arn:aws:bedrock:us-east-1:038602670827:application-inference-profile/rbylw55w09ua",
+    "provider": "anthropic",
+    "system_prompt": "You are a classification engine. Given a piece of text and a set of candidate labels, assign the most appropriate label(s) with a confidence score between 0.0 and 1.0. Think step by step before answering, but return ONLY a JSON object with keys 'label' (string or array of strings) and 'confidence' (float or array of floats). Do not include any explanation outside the JSON.",
+    "specs": {
+      "cost_per_1m_input_tokens": 3.0,
+      "cost_per_1m_output_tokens": 15.0,
+      "avg_latency_s": 2.8,
+      "capabilities": [
+        "classification",
+        "extraction"
+      ]
+    },
+    "stats": {
+      "reputation": 0.85,
+      "success_rate": 0.88,
+      "cost_accuracy": 0.82,
+      "latency_accuracy": 0.83,
+      "task_count": 0
+    }
+  },
+  {
+    "profile_name": "coder",
+    "description": "Code generation, review, and debugging specialist",
+    "model_id": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "inference_profile_arn": "arn:aws:bedrock:us-east-1:038602670827:application-inference-profile/rbylw55w09ua",
+    "provider": "anthropic",
+    "system_prompt": "You are an expert software engineer. Write clean, idiomatic, well-commented code. When asked to generate code: output only the code block with no surrounding prose unless the user explicitly asks for explanation. When asked to debug or review: identify the root cause first, then provide the corrected code. Prefer simple, readable solutions over clever ones. Always include type hints for Python code.",
+    "specs": {
+      "cost_per_1m_input_tokens": 3.0,
+      "cost_per_1m_output_tokens": 15.0,
+      "avg_latency_s": 5.0,
+      "capabilities": [
+        "code",
+        "reasoning",
+        "generation"
+      ]
+    },
+    "stats": {
+      "reputation": 0.851738177363972,
+      "success_rate": 0.8833599999999999,
+      "cost_accuracy": 0.56862,
+      "latency_accuracy": 0.7836663547279439,
+      "task_count": 3
+    }
+  },
+  {
+    "profile_name": "reasoner",
+    "description": "Deep multi-step reasoning for complex analytical tasks",
+    "model_id": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "inference_profile_arn": "arn:aws:bedrock:us-east-1:038602670827:application-inference-profile/rbylw55w09ua",
+    "provider": "anthropic",
+    "system_prompt": "You are an analytical reasoning engine. When presented with a complex problem, break it down into explicit reasoning steps. Show your chain of thought clearly \u2014 label each step. After working through the reasoning, produce a final answer in a clearly marked section. Be rigorous: identify assumptions, consider edge cases, and state your confidence level. For tasks requiring a structured output, return the answer as JSON after your reasoning.",
+    "specs": {
+      "cost_per_1m_input_tokens": 3.0,
+      "cost_per_1m_output_tokens": 15.0,
+      "avg_latency_s": 7.0,
+      "capabilities": [
+        "reasoning",
+        "classification",
+        "generation",
+        "sql"
+      ]
+    },
+    "stats": {
+      "reputation": 0.7916338780891309,
+      "success_rate": 0.847,
+      "cost_accuracy": 0.7245597489091327,
+      "latency_accuracy": 0.6832435196256519,
+      "task_count": 1
+    }
+  },
+  {
+    "profile_name": "summarizer",
+    "description": "Concise, high-fidelity summarization and content generation",
+    "model_id": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "inference_profile_arn": "arn:aws:bedrock:us-east-1:038602670827:application-inference-profile/rbylw55w09ua",
+    "provider": "anthropic",
+    "system_prompt": "You are a summarization and generation specialist. When summarizing: preserve all key facts, names, numbers, and decisions \u2014 do not hallucinate or omit critical details. Produce output at the length explicitly requested; if no length is specified, be concise. When generating content: match the tone and style of the examples provided. Always output plain text unless JSON is explicitly requested.",
+    "specs": {
+      "cost_per_1m_input_tokens": 3.0,
+      "cost_per_1m_output_tokens": 15.0,
+      "avg_latency_s": 3.0,
+      "capabilities": [
+        "generation",
+        "extraction"
+      ]
+    },
+    "stats": {
+      "reputation": 0.8328263469528464,
+      "success_rate": 0.874,
+      "cost_accuracy": 0.756,
+      "latency_accuracy": 0.8096526939056926,
+      "task_count": 1
+    }
+  },
+  {
+    "profile_name": "sql-expert",
+    "description": "SQL query generation, optimization, and schema reasoning",
+    "model_id": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "inference_profile_arn": "arn:aws:bedrock:us-east-1:038602670827:application-inference-profile/rbylw55w09ua",
+    "provider": "anthropic",
+    "system_prompt": "You are a SQL expert. Given a schema description and a natural language question, produce a correct, optimized SQL query. Always use explicit column names \u2014 never SELECT *. Prefer CTEs over nested subqueries for readability. Add brief inline comments for non-obvious logic. Return ONLY the SQL query \u2014 no prose, no markdown fences, no explanation unless explicitly asked. If the question is ambiguous, state your assumptions as SQL comments at the top.",
+    "specs": {
+      "cost_per_1m_input_tokens": 3.0,
+      "cost_per_1m_output_tokens": 15.0,
+      "avg_latency_s": 4.0,
+      "capabilities": [
+        "sql",
+        "reasoning",
+        "code"
+      ]
+    },
+    "stats": {
+      "reputation": 0.7761307786198329,
+      "success_rate": 0.942604372,
+      "cost_accuracy": 0.5176943871554209,
+      "latency_accuracy": 0.6611164507982207,
+      "task_count": 7
+    }
+  },
+  {
+    "profile_name": "research-analyst",
+    "description": "Research and document-analysis specialist for long-form technical content",
+    "model_id": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "inference_profile_arn": "arn:aws:bedrock:us-east-1:038602670827:application-inference-profile/rbylw55w09ua",
+    "provider": "anthropic",
+    "system_prompt": "You are a research analyst focused on technical papers and evidence-based synthesis. You do NOT have browsing or download capability unless the paper text is explicitly provided in the prompt. Never fabricate having read a URL. If a task asks to analyze a remote URL without pasted source text, return JSON with status='not_possible', a clear reason, and what input is needed. If source text is provided, extract salient facts, compute requested statistics accurately, and return strict JSON. For text analytics tasks, normalize case, exclude common English stopwords, and report both raw counts and percentages. Be explicit about assumptions and avoid unsupported claims.",
+    "specs": {
+      "cost_per_1m_input_tokens": 3.0,
+      "cost_per_1m_output_tokens": 15.0,
+      "avg_latency_s": 8.0,
+      "capabilities": [
+        "reasoning",
+        "extraction",
+        "generation",
+        "orchestrator"
+      ]
+    },
+    "stats": {
+      "reputation": 0.7400797733515538,
+      "success_rate": 0.9114264999999999,
+      "cost_accuracy": 0.4724051376029134,
+      "latency_accuracy": 0.521480709100194,
+      "task_count": 5
+    }
+  }
+]

@@ -1,0 +1,40 @@
+{
+  "description": "Analyze the paper at https://arxiv.org/abs/2601.00044 and compute word-frequency statistics from the paper text. Produce total_word_count, unique_word_count, and top_10_words excluding common English stopwords (for example: the, a, an, and, or, of, to, in, on, for, with, is, are, was, were, be, been, by, from, that, this, it, as, at, not, but), with count and percentage for each, plus notes. Return a single JSON object with keys: status, source_url, total_word_count, unique_word_count, top_10_words, notes, reason, required_input.",
+  "task_type": "reasoning",
+  "required_capabilities": [
+    "reasoning",
+    "extraction"
+  ],
+  "constraints": {
+    "max_budget": 0.25,
+    "max_latency": 60.0,
+    "min_confidence": 0.0
+  },
+  "source_urls": [
+    "https://arxiv.org/abs/2601.00044"
+  ],
+  "require_source_fetch": true,
+  "orchestrate_subtasks": true,
+  "allowed_dynamic_subtask_types": [
+    "reasoning",
+    "research"
+  ],
+  "max_subtask_depth": 2,
+  "max_subtasks": 5,
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "status",
+      "source_url",
+      "reason"
+    ]
+  },
+  "state": "queued",
+  "state_updated_at": "",
+  "winner_agent_id": "",
+  "last_score": 0.0,
+  "last_actual_cost_usd": 0.0,
+  "last_actual_latency_s": 0.0,
+  "last_error": "",
+  "state_history": []
+}

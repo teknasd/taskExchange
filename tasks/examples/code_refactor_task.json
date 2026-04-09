@@ -1,0 +1,63 @@
+{
+  "description": "Refactor this Python function to reduce duplication and add type hints:\\n\\n\"def clean(s):\\n    if s is None:\\n        return ''\\n    s = str(s)\\n    s = s.strip()\\n    s = s.strip('\"')\\n    s = s.strip(\"'\\\")\\n    return s\\n\\ndef clean2(x):\\n    if x is None:\\n        return ''\\n    x = str(x)\\n    x = x.strip()\\n    x = x.strip('\"')\\n    x = x.strip(\"'\\\")\\n    return x\\n\"\\n\\nReturn only improved Python code.",
+  "task_type": "code",
+  "required_capabilities": [
+    "code"
+  ],
+  "constraints": {
+    "max_budget": 0.08,
+    "max_latency": 20.0,
+    "min_confidence": 0.25
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "def",
+      "->",
+      "strip"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:31:35.133816+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:31:30.415071+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:31:32.989928+00:00",
+      "winner_agent_id": "sql-expert",
+      "auction_bid_count": 2,
+      "auction_eligible_count": 2
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:31:32.990707+00:00",
+      "winner_agent_id": "sql-expert"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:35.131792+00:00",
+      "winner_agent_id": "sql-expert",
+      "last_score": 3.892020514246041,
+      "last_actual_cost_usd": 0.002148,
+      "last_actual_latency_s": 2.1386429280028096
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:35.133816+00:00",
+      "winner_agent_id": "sql-expert",
+      "last_score": 3.892020514246041,
+      "last_actual_cost_usd": 0.002148,
+      "last_actual_latency_s": 2.1386429280028096
+    }
+  ],
+  "winner_agent_id": "sql-expert",
+  "auction_bid_count": 2,
+  "auction_eligible_count": 2,
+  "last_score": 3.892020514246041,
+  "last_actual_cost_usd": 0.002148,
+  "last_actual_latency_s": 2.1386429280028096
+}

@@ -1,0 +1,64 @@
+{
+  "description": "Extract brand, product_name, pack_size, offer_type, and offer_value from: \"Coca-Cola Zero Sugar 12-Pack Cans - Buy 2 Get 1 Free\". Return strict JSON with those keys.",
+  "task_type": "extraction",
+  "required_capabilities": [
+    "extraction"
+  ],
+  "constraints": {
+    "max_budget": 0.05,
+    "max_latency": 10.0,
+    "min_confidence": 0.25
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "Coca-Cola",
+      "12-Pack",
+      "Buy 2",
+      "1 Free"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:31:44.687270+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:31:39.914470+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:31:42.355415+00:00",
+      "winner_agent_id": "extractor",
+      "auction_bid_count": 3,
+      "auction_eligible_count": 3
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:31:42.356248+00:00",
+      "winner_agent_id": "extractor"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:44.684374+00:00",
+      "winner_agent_id": "extractor",
+      "last_score": 5.231670609136586,
+      "last_actual_cost_usd": 0.00153,
+      "last_actual_latency_s": 2.324843618000159
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:44.687270+00:00",
+      "winner_agent_id": "extractor",
+      "last_score": 5.231670609136586,
+      "last_actual_cost_usd": 0.00153,
+      "last_actual_latency_s": 2.324843618000159
+    }
+  ],
+  "winner_agent_id": "extractor",
+  "auction_bid_count": 3,
+  "auction_eligible_count": 3,
+  "last_score": 5.231670609136586,
+  "last_actual_cost_usd": 0.00153,
+  "last_actual_latency_s": 2.324843618000159
+}

@@ -1,0 +1,4 @@
+boto3>=1.42.74
+langchain-aws>=1.4.1
+pydantic>=2.11.7
+python-dotenv>=1.1.1

@@ -1,0 +1,64 @@
+{
+  "description": "Write concise release notes for this change log: \"Added profile leaderboard CLI command. Persisted task run history to JSONL. Added reputation updates with EMA and bid accuracy. Fixed role-assume support for Bedrock runtime client.\" Keep it under 120 words.",
+  "task_type": "summarization",
+  "required_capabilities": [
+    "generation"
+  ],
+  "constraints": {
+    "max_budget": 0.04,
+    "max_latency": 10.0,
+    "min_confidence": 0.2
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "leaderboard",
+      "JSONL",
+      "EMA",
+      "Bedrock"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:32:40.547434+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:32:33.843804+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:32:37.748602+00:00",
+      "winner_agent_id": "summarizer",
+      "auction_bid_count": 3,
+      "auction_eligible_count": 3
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:32:37.749850+00:00",
+      "winner_agent_id": "summarizer"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:32:40.544417+00:00",
+      "winner_agent_id": "summarizer",
+      "last_score": 3.7547619047619043,
+      "last_actual_cost_usd": 0.001608,
+      "last_actual_latency_s": 2.791242275001423
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:32:40.547434+00:00",
+      "winner_agent_id": "summarizer",
+      "last_score": 3.7547619047619043,
+      "last_actual_cost_usd": 0.001608,
+      "last_actual_latency_s": 2.791242275001423
+    }
+  ],
+  "winner_agent_id": "summarizer",
+  "auction_bid_count": 3,
+  "auction_eligible_count": 3,
+  "last_score": 3.7547619047619043,
+  "last_actual_cost_usd": 0.001608,
+  "last_actual_latency_s": 2.791242275001423
+}

@@ -1,0 +1,64 @@
+{
+  "description": "Given tables orders(order_id, customer_id, order_date), order_items(order_id, product_id, quantity, unit_price), products(product_id, brand, category), write SQL to return top 5 brands by revenue in the last 30 days. Return only SQL.",
+  "task_type": "sql",
+  "required_capabilities": [
+    "sql"
+  ],
+  "constraints": {
+    "max_budget": 0.06,
+    "max_latency": 15.0,
+    "min_confidence": 0.3
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "SELECT",
+      "GROUP BY",
+      "ORDER BY",
+      "LIMIT 5"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:32:27.502860+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:32:11.808904+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:32:15.902426+00:00",
+      "winner_agent_id": "sql-expert",
+      "auction_bid_count": 2,
+      "auction_eligible_count": 2
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:32:15.902967+00:00",
+      "winner_agent_id": "sql-expert"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:32:27.501912+00:00",
+      "winner_agent_id": "sql-expert",
+      "last_score": 4.234535493891488,
+      "last_actual_cost_usd": 0.003015,
+      "last_actual_latency_s": 11.596988820005208
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:32:27.502860+00:00",
+      "winner_agent_id": "sql-expert",
+      "last_score": 4.234535493891488,
+      "last_actual_cost_usd": 0.003015,
+      "last_actual_latency_s": 11.596988820005208
+    }
+  ],
+  "winner_agent_id": "sql-expert",
+  "auction_bid_count": 2,
+  "auction_eligible_count": 2,
+  "last_score": 4.234535493891488,
+  "last_actual_cost_usd": 0.003015,
+  "last_actual_latency_s": 11.596988820005208
+}

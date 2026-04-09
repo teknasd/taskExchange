@@ -1,0 +1,63 @@
+{
+  "description": "Given title \"Organic Valley Whole Milk Plain Yogurt 32 oz Tub\", choose one product_type from [\"yogurt\", \"milk\", \"cheese\", \"ice cream\"]. Return JSON with keys label and confidence.",
+  "task_type": "classification",
+  "required_capabilities": [
+    "classification"
+  ],
+  "constraints": {
+    "max_budget": 0.03,
+    "max_latency": 8.0,
+    "min_confidence": 0.4
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "label",
+      "confidence",
+      "yogurt"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:31:21.418730+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:31:17.125234+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:31:20.035809+00:00",
+      "winner_agent_id": "extractor",
+      "auction_bid_count": 3,
+      "auction_eligible_count": 3
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:31:20.036838+00:00",
+      "winner_agent_id": "extractor"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:21.417596+00:00",
+      "winner_agent_id": "extractor",
+      "last_score": 8.096143203738423,
+      "last_actual_cost_usd": 0.0007590000000000001,
+      "last_actual_latency_s": 1.3791041299991775
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:21.418730+00:00",
+      "winner_agent_id": "extractor",
+      "last_score": 8.096143203738423,
+      "last_actual_cost_usd": 0.0007590000000000001,
+      "last_actual_latency_s": 1.3791041299991775
+    }
+  ],
+  "winner_agent_id": "extractor",
+  "auction_bid_count": 3,
+  "auction_eligible_count": 3,
+  "last_score": 8.096143203738423,
+  "last_actual_cost_usd": 0.0007590000000000001,
+  "last_actual_latency_s": 1.3791041299991775
+}

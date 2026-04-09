@@ -1,0 +1,64 @@
+{
+  "description": "Using table orders(order_id, customer_id, order_date), write SQL to return customers who placed at least 2 orders in the past 90 days with their order_count. Return only SQL.",
+  "task_type": "sql",
+  "required_capabilities": [
+    "sql"
+  ],
+  "constraints": {
+    "max_budget": 0.05,
+    "max_latency": 12.0,
+    "min_confidence": 0.3
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "COUNT",
+      "GROUP BY",
+      "HAVING",
+      "customer_id"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:32:11.807275+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:32:04.889021+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:32:09.417575+00:00",
+      "winner_agent_id": "sql-expert",
+      "auction_bid_count": 2,
+      "auction_eligible_count": 2
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:32:09.418458+00:00",
+      "winner_agent_id": "sql-expert"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:32:11.803853+00:00",
+      "winner_agent_id": "sql-expert",
+      "last_score": 4.218284889360436,
+      "last_actual_cost_usd": 0.002172,
+      "last_actual_latency_s": 2.381144784994831
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:32:11.807275+00:00",
+      "winner_agent_id": "sql-expert",
+      "last_score": 4.218284889360436,
+      "last_actual_cost_usd": 0.002172,
+      "last_actual_latency_s": 2.381144784994831
+    }
+  ],
+  "winner_agent_id": "sql-expert",
+  "auction_bid_count": 2,
+  "auction_eligible_count": 2,
+  "last_score": 4.218284889360436,
+  "last_actual_cost_usd": 0.002172,
+  "last_actual_latency_s": 2.381144784994831
+}

@@ -1,0 +1,67 @@
+{
+  "description": "You are the analytics on-call for an ecommerce catalog. In the last 7 days, conversion dropped from 3.8% to 2.4% after a pricing + content rollout. You have tables: products(product_id, brand, category, title, description, list_price, sale_price, updated_at), inventory(product_id, in_stock, stock_qty, updated_at), traffic(product_id, date, impressions, clicks), orders(order_id, product_id, quantity, unit_price, order_date), and reviews(review_id, product_id, rating, created_at).\\n\\nPerform a root-cause analysis and produce: (1) SQL query set (3-5 queries) to isolate likely causes, (2) a prioritized findings summary with confidence per finding, (3) a 7-day mitigation plan with measurable success criteria, and (4) risk notes.\\n\\nAssume potential factors include title quality regression, out-of-stock spikes, accidental overpricing, and declining ratings. Return a single JSON object with keys: queries, findings, mitigation_plan, success_metrics, risks.",
+  "task_type": "reasoning",
+  "required_capabilities": [
+    "reasoning",
+    "sql"
+  ],
+  "constraints": {
+    "max_budget": 0.2,
+    "max_latency": 45.0,
+    "min_confidence": 0.35
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "SELECT",
+      "GROUP BY",
+      "confidence",
+      "mitigation",
+      "success",
+      "risk"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:41:13.082451+00:00",
+  "winner_agent_id": "reasoner",
+  "last_score": 0.2816901408450704,
+  "last_actual_cost_usd": 0.013062,
+  "last_actual_latency_s": 13.147140753993881,
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:40:54.325464+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:40:59.928046+00:00",
+      "winner_agent_id": "reasoner",
+      "auction_bid_count": 2,
+      "auction_eligible_count": 2
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:40:59.929010+00:00",
+      "winner_agent_id": "reasoner"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:41:13.079638+00:00",
+      "winner_agent_id": "reasoner",
+      "last_score": 0.2816901408450704,
+      "last_actual_cost_usd": 0.013062,
+      "last_actual_latency_s": 13.147140753993881
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:41:13.082451+00:00",
+      "winner_agent_id": "reasoner",
+      "last_score": 0.2816901408450704,
+      "last_actual_cost_usd": 0.013062,
+      "last_actual_latency_s": 13.147140753993881
+    }
+  ],
+  "auction_bid_count": 2,
+  "auction_eligible_count": 2
+}

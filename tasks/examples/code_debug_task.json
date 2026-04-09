@@ -1,0 +1,63 @@
+{
+  "description": "Fix this buggy function and return only corrected Python code: \\n\\n\"def avg(nums):\\n    total = 0\\n    for n in nums:\\n        total += n\\n    return total / len(nums)\\n\"\\n\\nHandle empty input safely.",
+  "task_type": "code",
+  "required_capabilities": [
+    "code"
+  ],
+  "constraints": {
+    "max_budget": 0.06,
+    "max_latency": 15.0,
+    "min_confidence": 0.25
+  },
+  "evaluation": {
+    "type": "keyword",
+    "required_keywords": [
+      "def avg",
+      "if not nums",
+      "return"
+    ]
+  },
+  "state": "completed",
+  "state_updated_at": "2026-04-08T21:31:30.414736+00:00",
+  "last_error": "",
+  "state_history": [
+    {
+      "state": "queued",
+      "timestamp_utc": "2026-04-08T21:31:26.326449+00:00"
+    },
+    {
+      "state": "auctioned",
+      "timestamp_utc": "2026-04-08T21:31:28.461133+00:00",
+      "winner_agent_id": "coder",
+      "auction_bid_count": 2,
+      "auction_eligible_count": 2
+    },
+    {
+      "state": "in_progress",
+      "timestamp_utc": "2026-04-08T21:31:28.461435+00:00",
+      "winner_agent_id": "coder"
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:30.413799+00:00",
+      "winner_agent_id": "coder",
+      "last_score": 3.9549742166323396,
+      "last_actual_cost_usd": 0.001245,
+      "last_actual_latency_s": 1.9512843940028688
+    },
+    {
+      "state": "completed",
+      "timestamp_utc": "2026-04-08T21:31:30.414736+00:00",
+      "winner_agent_id": "coder",
+      "last_score": 3.9549742166323396,
+      "last_actual_cost_usd": 0.001245,
+      "last_actual_latency_s": 1.9512843940028688
+    }
+  ],
+  "winner_agent_id": "coder",
+  "auction_bid_count": 2,
+  "auction_eligible_count": 2,
+  "last_score": 3.9549742166323396,
+  "last_actual_cost_usd": 0.001245,
+  "last_actual_latency_s": 1.9512843940028688
+}
