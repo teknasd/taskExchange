@@ -89,11 +89,11 @@
       ]
     },
     "stats": {
-      "reputation": 0.85,
-      "success_rate": 0.88,
-      "cost_accuracy": 0.82,
-      "latency_accuracy": 0.83,
-      "task_count": 0
+      "reputation": 0.8453960662981247,
+      "success_rate": 0.892,
+      "cost_accuracy": 0.7710941255006676,
+      "latency_accuracy": 0.7746980070955818,
+      "task_count": 1
     }
   },
   {
@@ -215,11 +215,11 @@
       ]
     },
     "stats": {
-      "reputation": 0.7400797733515538,
-      "success_rate": 0.9114264999999999,
-      "cost_accuracy": 0.4724051376029134,
-      "latency_accuracy": 0.521480709100194,
-      "task_count": 5
+      "reputation": 0.6068182928963173,
+      "success_rate": 0.8282554649999999,
+      "cost_accuracy": 0.38265074889715606,
+      "latency_accuracy": 0.45122345795020413,
+      "task_count": 7
     }
   }
 ]

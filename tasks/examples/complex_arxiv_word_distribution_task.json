@@ -29,12 +29,12 @@
       "reason"
     ]
   },
-  "state": "queued",
+  "state": "failed",
   "state_updated_at": "",
-  "winner_agent_id": "",
+  "winner_agent_id": "research-analyst",
   "last_score": 0.0,
-  "last_actual_cost_usd": 0.0,
-  "last_actual_latency_s": 0.0,
+  "last_actual_cost_usd": 0.081042,
+  "last_actual_latency_s": 35.415576282000984,
   "last_error": "",
   "state_history": []
 }

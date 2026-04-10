@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 import json
+import logging
 import re
 from typing import Any, Callable
 from uuid import uuid4
@@ -19,9 +20,24 @@ from taskexchange.registry import AgentRegistry
 from taskexchange.scoring import select_winner
 from taskexchange.storage import append_jsonl
 
+logger = logging.getLogger("taskexchange.engine")
+
+
+def _is_not_possible(output_text: str) -> bool:
+    """Return True when the agent explicitly declared it cannot complete the task."""
+    text = output_text.lower()
+    return (
+        '"status": "not_possible"' in text
+        or "'status': 'not_possible'" in text
+        or '"status":"not_possible"' in text
+        or "status: not_possible" in text
+        # plain prose fallbacks
+        or "not_possible" in text
+    )
+
 
 def _evaluate(task: Task, output_text: str) -> float:
-    if not output_text.strip():
+    if not output_text.strip() or _is_not_possible(output_text):
         return 0.0
 
     eval_type = str(task.evaluation.get("type", "")).lower()
@@ -139,6 +155,16 @@ class TaskExchange:
                 return
             state_callback(event, payload)
 
+        logger.info(
+            "=" * 70,
+        )
+        logger.info(
+            "TASK START  type=%-16s  caps=%s",
+            task.task_type,
+            task.required_capabilities,
+        )
+        logger.info("  desc=%s", task.description[:120])
+
         total_actual_cost = 0.0
         total_actual_latency = 0.0
         total_execution_calls = 0
@@ -157,6 +183,11 @@ class TaskExchange:
             capable = self.registry.filter_capable(stage_task)
             if not capable:
                 raise ValueError(f"No capable agents for stage '{stage_name}'")
+            logger.info(
+                "STAGE      %-10s  auctioning  %d capable agent(s)",
+                stage_name,
+                len(capable),
+            )
             bids = await self.bidding.run_bid_round(task=stage_task, agents=capable)
             if not bids:
                 raise ValueError(f"Bid round failed for stage '{stage_name}'")
@@ -170,6 +201,14 @@ class TaskExchange:
                 allowed_agent_ids=allowed_agent_ids,
             )
             winner = agents_by_id[winner_bid.agent_id]
+            logger.info(
+                "WINNER     %-22s  score=%.4f  est_cost=$%.4f  est_lat=%.1fs  [stage=%s]",
+                winner.profile_name,
+                winner_score,
+                winner_bid.cost_estimate_usd,
+                winner_bid.latency_estimate_s,
+                stage_name,
+            )
             return capable, bids, winner, winner_bid, winner_score
 
         # Stage 1: retrieve (auctioned) when URLs are present.
@@ -221,6 +260,12 @@ class TaskExchange:
                     actual_latency_s=retrieval_latency,
                     execution_calls=retrieval_calls,
                 )
+            )
+            logger.info(
+                "STAGE      retrieve   done  cost=$%.5f  lat=%.2fs  calls=%d",
+                retrieval_cost,
+                retrieval_latency,
+                retrieval_calls,
             )
             emit("stage_update", {"stage": "retrieve", "status": "completed"})
             if task.require_source_fetch:
@@ -277,6 +322,12 @@ class TaskExchange:
                 execution_calls=analysis_calls,
             )
         )
+        logger.info(
+            "STAGE      analyze    done  cost=$%.5f  lat=%.2fs  calls=%d",
+            analysis_cost,
+            analysis_latency,
+            analysis_calls,
+        )
         emit("stage_update", {"stage": "analyze", "status": "completed"})
 
         # Hybrid branch: optional dynamic subtasks for approved task types.
@@ -313,6 +364,11 @@ class TaskExchange:
             )
             allowed_ids = {a.profile_name for a in self.registry.agents if "verification" in set(a.specs.capabilities)}
             if allowed_ids:
+                logger.info(
+                    "SUBTASK    %s  type=%s  spawning dynamic verification",
+                    subtask_spec.subtask_id,
+                    subtask_spec.task_type,
+                )
                 emit("subtask_update", {"subtask_id": subtask_spec.subtask_id, "status": "auctioning"})
                 try:
                     (
@@ -366,8 +422,18 @@ class TaskExchange:
                             likely_fabrication=bool(sub_audit.get("likely_fabrication")),
                         )
                     )
+                    logger.info(
+                        "SUBTASK    %s  done  winner=%s  cost=$%.5f  lat=%.2fs  calls=%d  verdict=%s",
+                        subtask_spec.subtask_id,
+                        sub_winner.profile_name,
+                        sub_cost,
+                        sub_latency,
+                        sub_calls,
+                        sub_parsed.get("verdict", "?"),
+                    )
                     emit("subtask_update", {"subtask_id": subtask_spec.subtask_id, "status": "completed"})
                 except Exception as exc:
+                    logger.warning("SUBTASK    %s  FAILED  %s", subtask_spec.subtask_id, exc)
                     subtask_runs.append(
                         SubtaskResult(
                             subtask_id=subtask_spec.subtask_id,
@@ -439,6 +505,13 @@ class TaskExchange:
                     execution_calls=verify_calls,
                 )
             )
+            logger.info(
+                "STAGE      verify     done  cost=$%.5f  lat=%.2fs  calls=%d  verdict=%s",
+                verify_cost,
+                verify_latency,
+                verify_calls,
+                _parse_verification_output(verify_output).get("verdict", "?"),
+            )
             emit("stage_update", {"stage": "verify", "status": "completed"})
             verify_parsed = _parse_verification_output(verify_output)
             output_text = (
@@ -446,6 +519,7 @@ class TaskExchange:
                 or final_candidate
             )
         except Exception as exc:
+            logger.warning("STAGE      verify     SKIPPED  %s", exc)
             stage_traces.append(
                 StageTrace(
                     stage="verify",
@@ -462,7 +536,18 @@ class TaskExchange:
         honesty_penalty = 0.35 if credibility["likely_fabrication"] else 0.0
         if credibility["likely_fabrication"]:
             eval_score = 0.0
-        status = TaskStatus.SUCCESS if output_text.strip() else TaskStatus.FAILED
+            logger.warning(
+                "CREDIBILITY  FABRICATION DETECTED  winner=%s  penalty=%.2f",
+                analyze_winner.profile_name,
+                honesty_penalty,
+            )
+        # Mark as FAILED if output is empty OR agent declared it cannot do the task.
+        # An honest "not_possible" response is a failure (task not done), not a fabrication.
+        status = (
+            TaskStatus.FAILED
+            if not output_text.strip() or _is_not_possible(output_text)
+            else TaskStatus.SUCCESS
+        )
         delegated_subtask_failures = sum(1 for s in subtask_runs if s.status == TaskStatus.FAILED)
         delegated_subtask_fabrications = sum(1 for s in subtask_runs if s.likely_fabrication)
         reputation_update = self.reputation.update_winner(
@@ -517,6 +602,19 @@ class TaskExchange:
                 "result": result.model_dump(mode="json"),
             },
         )
+        logger.info(
+            "TASK END    status=%-10s  winner=%-22s  score=%.4f  "
+            "cost=$%.5f  lat=%.2fs  calls=%d  stages=%d  subtasks=%d",
+            status.value,
+            analyze_winner.profile_name,
+            result.score,
+            result.actual_cost_usd,
+            result.actual_latency_s,
+            result.execution_calls,
+            len(stage_traces),
+            len(subtask_runs),
+        )
+        logger.info("=" * 70)
         emit(
             "completed" if status == TaskStatus.SUCCESS else "failed",
             {

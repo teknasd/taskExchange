@@ -53,10 +53,10 @@
       "last_actual_latency_s": 1.3944574479974108
     }
   ],
-  "winner_agent_id": "extractor",
+  "winner_agent_id": "classifier",
   "auction_bid_count": 3,
   "auction_eligible_count": 3,
-  "last_score": 4.016118700732065,
-  "last_actual_cost_usd": 0.000729,
-  "last_actual_latency_s": 1.3944574479974108
+  "last_score": 3.845238095238095,
+  "last_actual_cost_usd": 0.005991,
+  "last_actual_latency_s": 7.220738720003283
 }

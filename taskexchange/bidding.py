@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 
 from taskexchange.models import AgentProfile, Bid, Task
+
+logger = logging.getLogger("taskexchange.bidding")
 
 
 def _extract_text_from_converse_response(response: dict) -> str:
@@ -59,7 +62,7 @@ class BiddingEngine:
         text = _extract_text_from_converse_response(response)
         payload = _extract_json(text)
 
-        return Bid(
+        bid = Bid(
             agent_id=agent.profile_name,
             confidence=float(payload.get("confidence", 0.0)),
             cost_estimate_usd=max(float(payload.get("cost_estimate_usd", 0.0)), 0.0),
@@ -67,11 +70,20 @@ class BiddingEngine:
             reasoning=str(payload.get("reasoning", "")),
             raw_text=text,
         )
+        logger.info(
+            "  BID  %-22s  conf=%.2f  est=$%.4f  lat=%.1fs  | %s",
+            agent.profile_name,
+            bid.confidence,
+            bid.cost_estimate_usd,
+            bid.latency_estimate_s,
+            bid.reasoning[:80],
+        )
+        return bid
 
     @staticmethod
     def _fallback_bid(agent: AgentProfile, reason: str) -> Bid:
         # Conservative heuristic bid keeps POC alive when model bid calls fail.
-        return Bid(
+        bid = Bid(
             agent_id=agent.profile_name,
             confidence=max(min(agent.stats.success_rate, 0.75), 0.2),
             cost_estimate_usd=0.01,
@@ -79,8 +91,21 @@ class BiddingEngine:
             reasoning=f"fallback_bid: {reason}",
             raw_text="",
         )
+        logger.warning(
+            "  BID  %-22s  FALLBACK  conf=%.2f  | %s",
+            agent.profile_name,
+            bid.confidence,
+            reason[:100],
+        )
+        return bid
 
     async def run_bid_round(self, task: Task, agents: list[AgentProfile]) -> list[Bid]:
+        logger.info(
+            "AUCTION  type=%-16s  %d agent(s) bidding",
+            task.task_type,
+            len(agents),
+        )
+
         async def run_one(agent: AgentProfile) -> Bid:
             try:
                 return await asyncio.to_thread(self._single_bid, task, agent)

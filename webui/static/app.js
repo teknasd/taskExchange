@@ -1,0 +1,734 @@
+/**
+ * TaskExchange Board — client-side app
+ *
+ * Responsibilities:
+ *  - Fetch all tasks on load and render Kanban board
+ *  - Connect SSE stream to move cards in real time
+ *  - Poll /api/tasks every 10s as fallback
+ *  - Provide "New Task" modal form
+ *  - "Run" / "Reset" buttons on each card
+ */
+
+'use strict';
+
+// ── State ────────────────────────────────────────────────────────────────────
+const state = {
+  tasks: {},           // { [task_id]: taskRow }
+  sseConnected: false,
+};
+
+// ── DOM refs ─────────────────────────────────────────────────────────────────
+const board           = document.getElementById('board');
+const modalBackdrop   = document.getElementById('modalBackdrop');
+const taskForm        = document.getElementById('taskForm');
+const btnAddTask      = document.getElementById('btnAddTask');
+const btnModalClose   = document.getElementById('btnModalClose');
+const btnCancel       = document.getElementById('btnCancel');
+const btnRefresh      = document.getElementById('btnRefresh');
+const sseStatusEl     = document.getElementById('sseStatus');
+const toastArea       = document.getElementById('toastArea');
+
+const COLUMNS = ['queued', 'auctioned', 'in_progress', 'subtasking', 'completed', 'failed'];
+
+// ── Utilities ────────────────────────────────────────────────────────────────
+
+function truncate(str, n) {
+  if (!str) return '';
+  return str.length > n ? str.slice(0, n - 1) + '…' : str;
+}
+
+function fmt(val, digits = 3) {
+  const n = parseFloat(val);
+  return isNaN(n) ? '—' : n.toFixed(digits);
+}
+
+function toast(msg, type = 'info', duration = 3500) {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  toastArea.appendChild(el);
+  setTimeout(() => el.remove(), duration);
+}
+
+// ── SSE connection ────────────────────────────────────────────────────────────
+
+function connectSSE() {
+  const es = new EventSource('/api/events');
+
+  es.onopen = () => {
+    sseStatusEl.className = 'sse-status connected';
+    sseStatusEl.querySelector('.sse-label').textContent = 'Live';
+    state.sseConnected = true;
+  };
+
+  es.onerror = () => {
+    sseStatusEl.className = 'sse-status error';
+    sseStatusEl.querySelector('.sse-label').textContent = 'Reconnecting…';
+    state.sseConnected = false;
+    // Browser auto-reconnects EventSource
+  };
+
+  es.onmessage = (e) => {
+    let event;
+    try { event = JSON.parse(e.data); } catch (_) { return; }
+    handleSSEEvent(event);
+  };
+}
+
+function handleSSEEvent(event) {
+  const { type, task_id } = event;
+
+  if (type === 'task_created') {
+    // Fetch just the new task and render it
+    fetchTask(task_id).then(task => {
+      if (task) {
+        state.tasks[task_id] = task;
+        renderCard(task, true);
+        updateCounts();
+        toast(`Task created: ${truncate(task.title, 50)}`, 'success');
+      }
+    });
+    return;
+  }
+
+  if (type === 'state_change') {
+    const { state: newState, winner_agent_id, score, actual_cost_usd } = event;
+    const existing = state.tasks[task_id];
+    if (existing) {
+      // Update in-memory state
+      const updated = { ...existing, state: newState };
+      if (winner_agent_id) updated.winner_agent_id = winner_agent_id;
+      if (score != null) updated.score = score;
+      if (actual_cost_usd != null) updated.actual_cost_usd = actual_cost_usd;
+      state.tasks[task_id] = updated;
+      moveCard(task_id, newState, updated);
+      updateCounts();
+    } else {
+      // Unknown task — full refresh
+      fetchTask(task_id).then(task => {
+        if (task) {
+          state.tasks[task_id] = task;
+          renderCard(task, true);
+          updateCounts();
+        }
+      });
+    }
+  }
+}
+
+// ── API calls ─────────────────────────────────────────────────────────────────
+
+async function fetchAllTasks() {
+  const res = await fetch('/api/tasks');
+  if (!res.ok) throw new Error('Failed to fetch tasks');
+  return res.json();
+}
+
+async function fetchTask(taskId) {
+  const res = await fetch(`/api/tasks/${taskId}`);
+  if (!res.ok) return null;
+  return res.json();
+}
+
+async function apiRunTask(taskId) {
+  const res = await fetch(`/api/tasks/${taskId}/run`, { method: 'POST' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function apiResetTask(taskId) {
+  const res = await fetch(`/api/tasks/${taskId}/reset`, { method: 'POST' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function apiCreateTask(payload) {
+  const res = await fetch('/api/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+// ── Rendering ────────────────────────────────────────────────────────────────
+
+function buildCard(task) {
+  const card = document.createElement('div');
+  card.className = 'task-card';
+  card.dataset.id = task.id;
+  card.dataset.state = task.state;
+  card.setAttribute('role', 'button');
+  card.setAttribute('tabindex', '0');
+  card.setAttribute('aria-label', `Task: ${task.title || task.id}`);
+
+  const caps = (() => {
+    try { return JSON.parse(task.required_capabilities || '[]'); }
+    catch (_) { return []; }
+  })();
+
+  const agentHTML = task.winner_agent_id
+    ? `<div class="card-agent">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+          <circle cx="12" cy="7" r="4"/>
+        </svg>
+        ${escHtml(task.winner_agent_id)}
+       </div>`
+    : '';
+
+  const metricsHTML = (task.score || task.actual_cost_usd)
+    ? `<div class="card-metrics">
+        ${task.score ? `<span class="metric"><strong>Score</strong> ${fmt(task.score, 2)}</span>` : ''}
+        ${task.actual_cost_usd ? `<span class="metric"><strong>Cost</strong> $${fmt(task.actual_cost_usd, 4)}</span>` : ''}
+        ${task.actual_latency_s ? `<span class="metric"><strong>Latency</strong> ${fmt(task.actual_latency_s, 1)}s</span>` : ''}
+       </div>`
+    : '';
+
+  const isRunning = ['in_progress', 'auctioned', 'subtasking'].includes(task.state);
+  const isQueued  = task.state === 'queued';
+  const isDone    = ['completed', 'failed'].includes(task.state);
+
+  card.innerHTML = `
+    <div class="card-title">${escHtml(truncate(task.title, 80))}</div>
+    <div class="card-badges">
+      <span class="badge badge-type">${escHtml(task.task_type)}</span>
+      ${caps.slice(0, 3).map(c => `<span class="badge badge-cap">${escHtml(c)}</span>`).join('')}
+    </div>
+    ${agentHTML}
+    ${metricsHTML}
+    <div class="card-actions">
+      ${(isQueued || isDone) ? `<button class="btn-run" data-id="${escHtml(task.id)}" ${isRunning ? 'disabled' : ''}>
+        ${isQueued ? '▶ Run' : '▶ Re-run'}
+      </button>` : `<button class="btn-run" data-id="${escHtml(task.id)}" disabled>Running…</button>`}
+      ${isDone ? `<button class="btn-reset" data-id="${escHtml(task.id)}">↩ Reset</button>` : ''}
+    </div>
+  `;
+
+  // Attach event listeners
+  const btnRun = card.querySelector('.btn-run');
+  if (btnRun && !btnRun.disabled) {
+    btnRun.addEventListener('click', (e) => { e.stopPropagation(); onRunTask(task.id, btnRun); });
+  }
+  const btnReset = card.querySelector('.btn-reset');
+  if (btnReset) {
+    btnReset.addEventListener('click', (e) => { e.stopPropagation(); onResetTask(task.id); });
+  }
+
+  // Click anywhere on the card body opens the detail drawer
+  card.addEventListener('click', () => openDrawer(task.id));
+  card.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDrawer(task.id); }
+  });
+
+  return card;
+}
+
+function escHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderCard(task, animated = false) {
+  const colBody = document.getElementById(`col-${task.state}`);
+  if (!colBody) return;
+
+  // Remove existing card if present
+  removeCardFromDOM(task.id);
+
+  const card = buildCard(task);
+  if (!animated) card.style.animationDuration = '0s';
+  colBody.prepend(card);
+  refreshEmptyPlaceholders();
+}
+
+function removeCardFromDOM(taskId) {
+  const existing = document.querySelector(`.task-card[data-id="${taskId}"]`);
+  if (existing) existing.remove();
+}
+
+function moveCard(taskId, newState, updatedTask) {
+  removeCardFromDOM(taskId);
+  const colBody = document.getElementById(`col-${newState}`);
+  if (!colBody) return;
+  const card = buildCard(updatedTask);
+  colBody.prepend(card);
+  refreshEmptyPlaceholders();
+}
+
+function renderBoard(tasks) {
+  // Clear all columns
+  COLUMNS.forEach(s => {
+    const el = document.getElementById(`col-${s}`);
+    if (el) el.innerHTML = '';
+  });
+
+  // Sort: newest updated_at first
+  tasks.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+
+  tasks.forEach(t => {
+    state.tasks[t.id] = t;
+    renderCard(t, false);
+  });
+
+  updateCounts();
+  refreshEmptyPlaceholders();
+}
+
+function updateCounts() {
+  const counts = {};
+  COLUMNS.forEach(s => { counts[s] = 0; });
+  Object.values(state.tasks).forEach(t => {
+    if (counts[t.state] != null) counts[t.state]++;
+  });
+  COLUMNS.forEach(s => {
+    const el = document.getElementById(`count-${s}`);
+    if (el) el.textContent = counts[s];
+  });
+}
+
+function refreshEmptyPlaceholders() {
+  COLUMNS.forEach(s => {
+    const col = document.getElementById(`col-${s}`);
+    if (!col) return;
+    const hasCards = col.querySelector('.task-card');
+    const existing = col.querySelector('.col-empty');
+    if (!hasCards && !existing) {
+      const ph = document.createElement('div');
+      ph.className = 'col-empty';
+      ph.textContent = 'No tasks here';
+      col.appendChild(ph);
+    } else if (hasCards && existing) {
+      existing.remove();
+    }
+  });
+}
+
+// ── Card actions ─────────────────────────────────────────────────────────────
+
+async function onRunTask(taskId, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Dispatching…';
+  try {
+    await apiRunTask(taskId);
+    toast('Task dispatched to engine', 'success');
+  } catch (err) {
+    toast(`Run failed: ${err.message}`, 'error');
+    btn.disabled = false;
+    btn.textContent = '▶ Run';
+  }
+}
+
+async function onResetTask(taskId) {
+  try {
+    const result = await apiResetTask(taskId);
+    const task = state.tasks[taskId];
+    if (task) {
+      const updated = { ...task, state: 'queued' };
+      state.tasks[taskId] = updated;
+      moveCard(taskId, 'queued', updated);
+      updateCounts();
+    }
+    toast('Task reset to queued', 'info');
+  } catch (err) {
+    toast(`Reset failed: ${err.message}`, 'error');
+  }
+}
+
+// ── New Task Modal ────────────────────────────────────────────────────────────
+
+function openModal() {
+  taskForm.reset();
+  document.getElementById('errDescription').hidden = true;
+  modalBackdrop.hidden = false;
+  document.getElementById('fDescription').focus();
+}
+
+function closeModal() {
+  modalBackdrop.hidden = true;
+  resetSubmitBtn();
+}
+
+function resetSubmitBtn() {
+  document.getElementById('submitLabel').hidden = false;
+  document.getElementById('submitSpinner').hidden = true;
+  document.getElementById('btnSubmitTask').disabled = false;
+}
+
+btnAddTask.addEventListener('click', openModal);
+btnModalClose.addEventListener('click', closeModal);
+btnCancel.addEventListener('click', closeModal);
+
+modalBackdrop.addEventListener('click', (e) => {
+  if (e.target === modalBackdrop) closeModal();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !modalBackdrop.hidden) closeModal();
+});
+
+taskForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+
+  const desc = document.getElementById('fDescription').value.trim();
+  if (!desc) {
+    document.getElementById('errDescription').hidden = false;
+    document.getElementById('fDescription').focus();
+    return;
+  }
+  document.getElementById('errDescription').hidden = true;
+
+  const capsRaw = document.getElementById('fCaps').value;
+  const caps = capsRaw
+    ? capsRaw.split(',').map(s => s.trim()).filter(Boolean)
+    : [];
+
+  const payload = {
+    title:                 document.getElementById('fTitle').value.trim(),
+    description:           desc,
+    task_type:             document.getElementById('fType').value,
+    required_capabilities: caps,
+    max_budget:            parseFloat(document.getElementById('fBudget').value) || 1.0,
+    max_latency:           parseFloat(document.getElementById('fLatency').value) || 30.0,
+    min_confidence:        0.0,
+  };
+
+  // Show spinner
+  document.getElementById('submitLabel').hidden = true;
+  document.getElementById('submitSpinner').hidden = false;
+  document.getElementById('btnSubmitTask').disabled = true;
+
+  try {
+    await apiCreateTask(payload);
+    closeModal();
+    // SSE event will trigger card render; do a full refresh as fallback
+    setTimeout(loadBoard, 800);
+  } catch (err) {
+    toast(`Failed to create task: ${err.message}`, 'error');
+    resetSubmitBtn();
+  }
+});
+
+// ── Initial load & polling ────────────────────────────────────────────────────
+
+async function loadBoard() {
+  try {
+    const tasks = await fetchAllTasks();
+    renderBoard(tasks);
+  } catch (err) {
+    console.error('Board load error:', err);
+    toast('Could not load tasks', 'error');
+  }
+}
+
+btnRefresh.addEventListener('click', () => {
+  loadBoard();
+  toast('Board refreshed', 'info', 1500);
+});
+
+// Polling fallback every 10 seconds
+setInterval(async () => {
+  try {
+    const tasks = await fetchAllTasks();
+    tasks.forEach(t => {
+      state.tasks[t.id] = t;
+    });
+    renderBoard(tasks);
+  } catch (_) { /* silent */ }
+}, 10_000);
+
+// ── Task Detail Drawer ────────────────────────────────────────────────────────
+
+const drawerBackdrop   = document.getElementById('drawerBackdrop');
+const drawer           = document.getElementById('drawer');
+const drawerTitle      = document.getElementById('drawerTitle');
+const drawerStateBadge = document.getElementById('drawerStateBadge');
+const drawerBody       = document.getElementById('drawerBody');
+const btnDrawerClose   = document.getElementById('btnDrawerClose');
+
+function openDrawer(taskId) {
+  // Show drawer immediately with a loading state
+  drawerTitle.textContent = 'Loading…';
+  drawerStateBadge.textContent = '';
+  drawerStateBadge.className = 'drawer-state-badge';
+  drawerBody.innerHTML = '<div class="drawer-loading"><span class="spinner"></span> Loading…</div>';
+
+  drawerBackdrop.classList.add('is-open');
+  drawer.classList.add('is-open');
+
+  fetchDetail(taskId).then(detail => {
+    if (!detail) {
+      drawerBody.innerHTML = '<p class="no-data">Could not load task details.</p>';
+      return;
+    }
+    renderDetail(detail);
+  }).catch(err => {
+    drawerBody.innerHTML = `<p class="no-data">Error: ${escHtml(err.message)}</p>`;
+  });
+}
+
+function closeDrawer() {
+  drawer.classList.remove('is-open');
+  drawerBackdrop.classList.remove('is-open');
+}
+
+btnDrawerClose.addEventListener('click', closeDrawer);
+drawerBackdrop.addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && drawer.classList.contains('is-open')) closeDrawer();
+});
+
+async function fetchDetail(taskId) {
+  try {
+    const res = await fetch(`/api/tasks/${taskId}/detail`);
+    if (!res.ok) return null;
+    return res.json();
+  } catch (_) { return null; }
+}
+
+// State label map
+const STATE_LABELS = {
+  queued:      'Todo',
+  auctioned:   'Auctioned',
+  in_progress: 'In Progress',
+  subtasking:  'Subtasking',
+  completed:   'Completed',
+  failed:      'Failed',
+};
+
+function renderDetail(detail) {
+  const { task, payload, last_run, winner_profile } = detail;
+  const stateRaw = task.state || 'queued';
+
+  // Update header
+  drawerTitle.textContent = task.title || 'Task Detail';
+  drawerStateBadge.textContent = STATE_LABELS[stateRaw] || stateRaw;
+  drawerStateBadge.className = `drawer-state-badge state-${stateRaw}`;
+
+  const sections = [];
+
+  // ── Description ──────────────────────────────────────────────────────────
+  sections.push(section('Description',
+    `<p class="detail-description">${escHtml(payload.description || task.description || '—')}</p>`
+  ));
+
+  // ── Execution Summary ─────────────────────────────────────────────────────
+  const winner = task.winner_agent_id || (last_run?.winner?.profile_name) || '';
+  const modelId = winner_profile?.model_id || last_run?.winner?.model_id || '—';
+  const provider = winner_profile?.provider || last_run?.winner?.provider || '—';
+  const execCalls = last_run?.execution?.execution_calls ?? task.stage_count ?? '—';
+  const score = task.score ? task.score.toFixed(3) : (last_run?.result?.score?.toFixed(3) ?? '—');
+  const costUsd = task.actual_cost_usd ? `$${task.actual_cost_usd.toFixed(5)}` : (last_run?.result?.actual_cost_usd != null ? `$${last_run.result.actual_cost_usd.toFixed(5)}` : '—');
+  const latency = task.actual_latency_s ? `${task.actual_latency_s.toFixed(2)}s` : (last_run?.result?.actual_latency_s != null ? `${last_run.result.actual_latency_s.toFixed(2)}s` : '—');
+
+  // Fabrication flag
+  const fabrication = last_run?.credibility_audit?.likely_fabrication;
+  const fabHtml = fabrication
+    ? `<div class="fabrication-warning">⚠ Fabrication detected — agent may have generated stats without accessing the source. Reputation penalised.</div>`
+    : '';
+
+  sections.push(section('Execution Summary', `
+    <div class="summary-grid">
+      <div class="summary-item wide">
+        <div class="summary-label">Winner Agent</div>
+        <div class="summary-value">${escHtml(winner || '—')}</div>
+        ${winner_profile?.description ? `<div class="summary-sub">${escHtml(winner_profile.description)}</div>` : ''}
+      </div>
+      <div class="summary-item">
+        <div class="summary-label">Model</div>
+        <div class="summary-value" style="font-size:11px;font-family:monospace">${escHtml(modelId)}</div>
+        <div class="summary-sub">${escHtml(provider)}</div>
+      </div>
+      <div class="summary-item">
+        <div class="summary-label">LLM Calls</div>
+        <div class="summary-value">${escHtml(String(execCalls))}</div>
+      </div>
+      <div class="summary-item">
+        <div class="summary-label">Score</div>
+        <div class="summary-value">${escHtml(String(score))}</div>
+      </div>
+      <div class="summary-item">
+        <div class="summary-label">Total Cost</div>
+        <div class="summary-value">${escHtml(costUsd)}</div>
+      </div>
+      <div class="summary-item">
+        <div class="summary-label">Latency</div>
+        <div class="summary-value">${escHtml(latency)}</div>
+      </div>
+      ${task.subtask_count > 0 ? `
+      <div class="summary-item">
+        <div class="summary-label">Subtasks</div>
+        <div class="summary-value">${task.subtask_count}</div>
+        ${task.failed_subtasks > 0 ? `<div class="summary-sub" style="color:#E74C3C">${task.failed_subtasks} failed</div>` : ''}
+      </div>` : ''}
+    </div>
+    ${fabHtml}
+  `));
+
+  // ── Agent Profile ─────────────────────────────────────────────────────────
+  if (winner_profile) {
+    const caps = (winner_profile.specs?.capabilities || [])
+      .map(c => `<span class="badge badge-cap">${escHtml(c)}</span>`).join('');
+    sections.push(section('Agent Profile', `
+      <div class="agent-box">
+        <div class="agent-name">${escHtml(winner_profile.profile_name)}</div>
+        ${winner_profile.description ? `<div class="agent-desc">${escHtml(winner_profile.description)}</div>` : ''}
+        <div class="agent-model">${escHtml(winner_profile.model_id)}</div>
+        ${caps ? `<div class="agent-caps">${caps}</div>` : ''}
+      </div>
+      <div class="summary-grid" style="margin-top:10px">
+        <div class="summary-item">
+          <div class="summary-label">Reputation</div>
+          <div class="summary-value">${winner_profile.stats?.reputation?.toFixed(3) ?? '—'}</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">Success Rate</div>
+          <div class="summary-value">${winner_profile.stats?.success_rate != null ? (winner_profile.stats.success_rate * 100).toFixed(1) + '%' : '—'}</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">Tasks Run</div>
+          <div class="summary-value">${winner_profile.stats?.task_count ?? '—'}</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">Cost/1M in</div>
+          <div class="summary-value">$${winner_profile.specs?.cost_per_1m_input_tokens?.toFixed(2) ?? '—'}</div>
+        </div>
+      </div>
+    `));
+  }
+
+  // ── Output ────────────────────────────────────────────────────────────────
+  const outputText = task.output_text || last_run?.result?.output_text || '';
+  sections.push(section('Output', outputText
+    ? `<div class="output-box">${escHtml(outputText)}</div>`
+    : `<div class="output-box output-empty">No output yet${stateRaw === 'queued' ? ' — task has not been run' : ''}.${stateRaw === 'failed' ? ' Task failed, check the timeline for details.' : ''}</div>`
+  ));
+
+  // ── Stage Pipeline ────────────────────────────────────────────────────────
+  const stages = last_run?.stage_traces || [];
+  if (stages.length > 0) {
+    const pipelineHtml = stages.map((s, i) => {
+      const cls = s.status === 'completed' ? 'completed' : s.status === 'skipped' ? 'skipped' : 'failed';
+      const icon = s.status === 'completed' ? '✓' : s.status === 'skipped' ? '—' : '✗';
+      return (i > 0 ? '<span class="stage-arrow">→</span>' : '') +
+        `<span class="stage-pill ${cls}">${icon} ${escHtml(s.stage)}</span>`;
+    }).join('');
+
+    const tableRows = stages.map(s => `
+      <tr>
+        <td class="stage-name">${escHtml(s.stage)}</td>
+        <td class="stage-status-${s.status === 'completed' ? 'ok' : s.status === 'skipped' ? 'skip' : 'fail'}">${escHtml(s.status)}</td>
+        <td>${escHtml(s.winner_agent_id || '—')}</td>
+        <td>$${(s.actual_cost_usd || 0).toFixed(5)}</td>
+        <td>${(s.actual_latency_s || 0).toFixed(2)}s</td>
+        <td>${s.execution_calls ?? '—'}</td>
+      </tr>
+    `).join('');
+
+    sections.push(section('Stage Pipeline', `
+      <div class="stage-pipeline">${pipelineHtml}</div>
+      <table class="stage-table">
+        <thead>
+          <tr>
+            <th>Stage</th><th>Status</th><th>Agent</th><th>Cost</th><th>Latency</th><th>Calls</th>
+          </tr>
+        </thead>
+        <tbody>${tableRows}</tbody>
+      </table>
+    `));
+  }
+
+  // ── Subtask Runs ──────────────────────────────────────────────────────────
+  const subtasks = last_run?.subtask_runs || [];
+  if (subtasks.length > 0) {
+    const rows = subtasks.map(s => `
+      <tr>
+        <td class="stage-name">${escHtml(s.task_type)}</td>
+        <td class="stage-status-${s.status === 'success' ? 'ok' : 'fail'}">${escHtml(s.status)}</td>
+        <td>${escHtml(s.winner_agent_id || '—')}</td>
+        <td>${s.score?.toFixed(3) ?? '—'}</td>
+        <td>$${(s.actual_cost_usd || 0).toFixed(5)}</td>
+        ${s.likely_fabrication ? '<td style="color:#E74C3C">⚠ fabricated</td>' : '<td>—</td>'}
+      </tr>
+    `).join('');
+    sections.push(section('Subtask Runs', `
+      <table class="stage-table">
+        <thead><tr><th>Type</th><th>Status</th><th>Agent</th><th>Score</th><th>Cost</th><th>Flags</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    `));
+  }
+
+  // ── Bids (auction) ────────────────────────────────────────────────────────
+  const bids = last_run?.bids || [];
+  if (bids.length > 0) {
+    const rows = bids.map(b => {
+      const isWinner = b.agent_id === (last_run?.winner?.profile_name);
+      return `<tr ${isWinner ? 'style="background:rgba(108,142,245,.07)"' : ''}>
+        <td class="stage-name">${escHtml(b.agent_id)}${isWinner ? ' <span style="color:#6C8EF5;font-size:10px">WINNER</span>' : ''}</td>
+        <td>${(b.confidence * 100).toFixed(0)}%</td>
+        <td>$${b.cost_estimate_usd?.toFixed(4) ?? '—'}</td>
+        <td>${b.latency_estimate_s?.toFixed(1) ?? '—'}s</td>
+      </tr>`;
+    }).join('');
+    sections.push(section(`Auction Bids (${bids.length} agents)`, `
+      <table class="stage-table">
+        <thead><tr><th>Agent</th><th>Confidence</th><th>Est. Cost</th><th>Est. Latency</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    `));
+  }
+
+  // ── State Timeline ────────────────────────────────────────────────────────
+  const history = payload.state_history || [];
+  if (history.length > 0) {
+    const items = history.map(h => {
+      const st = h.state || 'queued';
+      const ts = h.timestamp_utc ? new Date(h.timestamp_utc).toLocaleString() : '';
+      const extras = [
+        h.winner_agent_id ? `Agent: ${h.winner_agent_id}` : '',
+        h.last_score != null ? `Score: ${h.last_score.toFixed(3)}` : '',
+        h.last_actual_cost_usd != null ? `Cost: $${h.last_actual_cost_usd.toFixed(5)}` : '',
+        h.auction_bid_count != null ? `${h.auction_bid_count} bids, ${h.auction_eligible_count} eligible` : '',
+      ].filter(Boolean).join(' · ');
+      return `
+        <div class="tl-item">
+          <div class="tl-dot ${st}"></div>
+          <div class="tl-content">
+            <div class="tl-state">${STATE_LABELS[st] || st}</div>
+            ${extras ? `<div class="tl-meta">${escHtml(extras)}</div>` : ''}
+            ${ts ? `<div class="tl-meta">${escHtml(ts)}</div>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+    sections.push(section('State Timeline', `<div class="timeline">${items}</div>`));
+  }
+
+  // Render all sections
+  drawerBody.innerHTML = sections.join('');
+}
+
+function section(title, content) {
+  return `
+    <div class="detail-section">
+      <div class="detail-section-title">${escHtml(title)}</div>
+      ${content}
+    </div>
+  `;
+}
+
+// ── Boot ─────────────────────────────────────────────────────────────────────
+
+connectSSE();
+loadBoard();
