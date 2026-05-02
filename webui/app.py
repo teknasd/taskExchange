@@ -19,12 +19,20 @@ from pydantic import BaseModel
 from webui.broadcaster import broadcast, event_stream
 from webui.db import (
     TASKS_DIR,
+    add_task_event,
+    answer_task_question,
+    delete_task_records,
     get_all_tasks,
     get_last_run_for_task,
+    get_open_question,
+    get_task_artifacts,
     get_task,
+    get_task_events,
+    get_task_questions,
     init_db,
     insert_task,
     sync_from_json_files,
+    update_task_payload,
     update_task_state,
 )
 
@@ -151,6 +159,27 @@ async def get_task_detail(task_id: str) -> dict[str, Any]:
         "payload": payload,
         "last_run": last_run,
         "winner_profile": winner_profile,
+        "events": get_task_events(task_id),
+        "questions": get_task_questions(task_id),
+        "open_question": get_open_question(task_id),
+        "artifacts": get_task_artifacts(task_id),
+    }
+
+
+@app.get("/api/tasks/{task_id}/events")
+async def get_task_events_endpoint(
+    task_id: str,
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
+    row = get_task(task_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {
+        "events": get_task_events(task_id, limit=limit, offset=offset),
+        "questions": get_task_questions(task_id),
+        "open_question": get_open_question(task_id),
+        "artifacts": get_task_artifacts(task_id),
     }
 
 
@@ -158,10 +187,15 @@ class CreateTaskRequest(BaseModel):
     title: str = ""
     description: str
     task_type: str = "general"
+    mode: str = "agent"
     required_capabilities: list[str] = []
     max_budget: float = 1.0
     max_latency: float = 30.0
     min_confidence: float = 0.0
+
+
+class AnswerQuestionRequest(BaseModel):
+    answer: str
 
 
 @app.post("/api/tasks", status_code=201)
@@ -172,6 +206,7 @@ async def create_task(req: CreateTaskRequest) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "description": req.description,
         "task_type": req.task_type,
+        "mode": req.mode,
         "required_capabilities": req.required_capabilities,
         "constraints": {
             "max_budget": req.max_budget,
@@ -182,6 +217,14 @@ async def create_task(req: CreateTaskRequest) -> dict[str, Any]:
         "state": "queued",
         "state_updated_at": now,
     }
+    try:
+        from taskexchange.skills import apply_skill_defaults, load_skills, match_skill
+        matched_skill = match_skill(payload, load_skills(Path(__file__).resolve().parent.parent / "skills"))
+        payload = apply_skill_defaults(payload, matched_skill)
+        if matched_skill:
+            add_task_event(task_id, "skill_matched", content=f"Matched skill: {matched_skill.get('name', '')}")
+    except Exception:
+        pass
     TASKS_DIR.mkdir(parents=True, exist_ok=True)
     json_path = TASKS_DIR / f"{task_id}.json"
     json_path.write_text(json.dumps(payload, indent=2))
@@ -198,6 +241,12 @@ async def run_task_endpoint(task_id: str, background_tasks: BackgroundTasks) -> 
         raise HTTPException(status_code=404, detail="Task not found")
     if row["state"] in ("in_progress", "auctioned", "subtasking"):
         raise HTTPException(status_code=409, detail="Task is already running")
+    if row["state"] in ("planning", "verifying"):
+        raise HTTPException(status_code=409, detail="Task is already running")
+    if row["state"] == "needs_input":
+        raise HTTPException(status_code=409, detail="Task is waiting for input; answer and resume it")
+    if row["state"] == "awaiting_approval":
+        raise HTTPException(status_code=409, detail="Task plan is waiting for approval")
 
     try:
         settings = _get_settings()
@@ -212,6 +261,143 @@ async def run_task_endpoint(task_id: str, background_tasks: BackgroundTasks) -> 
     return {"task_id": task_id, "state": "queued", "message": "Task dispatched"}
 
 
+@app.post("/api/tasks/{task_id}/approve-plan")
+async def approve_plan_endpoint(task_id: str, background_tasks: BackgroundTasks) -> dict[str, Any]:
+    row = get_task(task_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if row["state"] != "awaiting_approval":
+        raise HTTPException(status_code=409, detail="Task is not awaiting approval")
+    try:
+        payload = json.loads(row.get("payload") or "{}")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Task payload is invalid: {exc}") from exc
+    payload["mode"] = "agent"
+    payload["state"] = "queued"
+    payload["state_updated_at"] = datetime.now(timezone.utc).isoformat()
+    update_task_payload(task_id, payload)
+    source_file = row.get("source_file", "")
+    if source_file and Path(source_file).exists():
+        Path(source_file).write_text(json.dumps(payload, indent=2))
+    event = add_task_event(
+        task_id,
+        "plan_approved",
+        role="user",
+        content="Plan approved. Task converted to agent mode.",
+    )
+    broadcast({"type": "execution_event", "task_id": task_id, "event": event})
+    update_task_state(task_id, "queued")
+    broadcast({"type": "state_change", "task_id": task_id, "state": "queued"})
+    settings = _get_settings()
+    from webui.runner import run_task_async
+    background_tasks.add_task(run_task_async, task_id, settings)
+    return {"task_id": task_id, "state": "queued", "message": "Plan approved and dispatched"}
+
+
+@app.post("/api/tasks/{task_id}/reject-plan")
+async def reject_plan_endpoint(task_id: str) -> dict[str, Any]:
+    row = get_task(task_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if row["state"] != "awaiting_approval":
+        raise HTTPException(status_code=409, detail="Task is not awaiting approval")
+    event = add_task_event(
+        task_id,
+        "plan_rejected",
+        role="user",
+        content="Plan rejected.",
+    )
+    update_task_state(task_id, "failed")
+    broadcast({"type": "execution_event", "task_id": task_id, "event": event})
+    broadcast({"type": "state_change", "task_id": task_id, "state": "failed"})
+    return {"task_id": task_id, "state": "failed", "message": "Plan rejected"}
+
+
+@app.post("/api/tasks/{task_id}/questions/{question_id}/answer")
+async def answer_question_endpoint(
+    task_id: str,
+    question_id: str,
+    req: AnswerQuestionRequest,
+) -> dict[str, Any]:
+    row = get_task(task_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Task not found")
+    answer = req.answer.strip()
+    if not answer:
+        raise HTTPException(status_code=400, detail="Answer is required")
+    question = answer_task_question(task_id, question_id, answer)
+    if not question:
+        raise HTTPException(status_code=404, detail="Question not found")
+    event = add_task_event(
+        task_id,
+        "user_answer",
+        role="user",
+        content=answer,
+        metadata={"question_id": question_id, "question": question.get("question", "")},
+    )
+    broadcast({"type": "execution_event", "task_id": task_id, "event": event})
+    broadcast({"type": "question_answered", "task_id": task_id, "question": question})
+    return {"task_id": task_id, "question": question}
+
+
+@app.post("/api/tasks/{task_id}/resume")
+async def resume_task_endpoint(task_id: str, background_tasks: BackgroundTasks) -> dict[str, Any]:
+    row = get_task(task_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if row["state"] != "needs_input":
+        raise HTTPException(status_code=409, detail="Task is not waiting for input")
+
+    questions = get_task_questions(task_id)
+    answered = [q for q in questions if q.get("status") == "answered" and q.get("answer")]
+    if not answered:
+        raise HTTPException(status_code=409, detail="Answer the open question before resuming")
+    latest = answered[-1]
+
+    try:
+        payload = json.loads(row.get("payload") or "{}")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Task payload is invalid: {exc}") from exc
+
+    original = payload.get("description", row.get("description", ""))
+    payload["description"] = (
+        f"{original}\n\n"
+        "Human clarification received during execution:\n"
+        f"Question: {latest.get('question', '')}\n"
+        f"Answer: {latest.get('answer', '')}\n\n"
+        "Continue the original task using this clarification."
+    )
+    payload["state"] = "queued"
+    payload["state_updated_at"] = datetime.now(timezone.utc).isoformat()
+    update_task_payload(task_id, payload)
+
+    source_file = row.get("source_file", "")
+    if source_file:
+        path = Path(source_file)
+        if path.exists():
+            path.write_text(json.dumps(payload, indent=2))
+
+    try:
+        settings = _get_settings()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=f"Engine not configured: {exc}") from exc
+
+    update_task_state(task_id, "queued")
+    event = add_task_event(
+        task_id,
+        "resumed",
+        role="system",
+        content="Task resumed with human clarification.",
+        metadata={"question_id": latest.get("id", "")},
+    )
+    broadcast({"type": "execution_event", "task_id": task_id, "event": event})
+    broadcast({"type": "state_change", "task_id": task_id, "state": "queued"})
+
+    from webui.runner import run_task_async
+    background_tasks.add_task(run_task_async, task_id, settings)
+    return {"task_id": task_id, "state": "queued", "message": "Task resumed"}
+
+
 @app.post("/api/tasks/{task_id}/reset")
 async def reset_task(task_id: str) -> dict[str, Any]:
     """Reset a completed/failed task back to queued so it can be re-run."""
@@ -221,6 +407,78 @@ async def reset_task(task_id: str) -> dict[str, Any]:
     update_task_state(task_id, "queued")
     broadcast({"type": "state_change", "task_id": task_id, "state": "queued"})
     return {"task_id": task_id, "state": "queued"}
+
+
+@app.post("/api/tasks/{task_id}/cancel")
+async def cancel_task(task_id: str) -> dict[str, Any]:
+    row = get_task(task_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if row["state"] in ("completed", "failed", "cancelled"):
+        raise HTTPException(status_code=409, detail="Task is already terminal")
+    update_task_state(task_id, "cancelled")
+    event = add_task_event(task_id, "cancelled", role="user", content="Task cancellation requested.")
+    broadcast({"type": "execution_event", "task_id": task_id, "event": event})
+    broadcast({"type": "state_change", "task_id": task_id, "state": "cancelled"})
+    return {"task_id": task_id, "state": "cancelled"}
+
+
+@app.post("/api/tasks/{task_id}/archive")
+async def archive_task(task_id: str) -> dict[str, Any]:
+    row = get_task(task_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if row["state"] not in ("completed", "failed"):
+        raise HTTPException(status_code=409, detail="Only completed or failed tasks can be archived")
+
+    try:
+        payload = json.loads(row.get("payload") or "{}")
+    except Exception:
+        payload = {}
+    payload["state"] = "archived"
+    payload["state_updated_at"] = datetime.now(timezone.utc).isoformat()
+    update_task_payload(task_id, payload)
+
+    source_file = row.get("source_file", "")
+    if source_file:
+        path = Path(source_file)
+        if path.exists():
+            path.write_text(json.dumps(payload, indent=2))
+
+    update_task_state(
+        task_id,
+        "archived",
+        winner_agent_id=row.get("winner_agent_id", ""),
+        score=float(row.get("score", 0.0)),
+        actual_cost_usd=float(row.get("actual_cost_usd", 0.0)),
+        actual_latency_s=float(row.get("actual_latency_s", 0.0)),
+        stage_count=int(row.get("stage_count", 0)),
+        subtask_count=int(row.get("subtask_count", 0)),
+        failed_subtasks=int(row.get("failed_subtasks", 0)),
+        fabrication_flags=int(row.get("fabrication_flags", 0)),
+    )
+    event = add_task_event(task_id, "archived", role="user", content="Task archived.")
+    broadcast({"type": "execution_event", "task_id": task_id, "event": event})
+    broadcast({"type": "state_change", "task_id": task_id, "state": "archived"})
+    return {"task_id": task_id, "state": "archived"}
+
+
+@app.delete("/api/tasks/{task_id}")
+async def delete_task(task_id: str) -> dict[str, Any]:
+    row = get_task(task_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if row["state"] not in ("completed", "archived"):
+        raise HTTPException(status_code=409, detail="Only completed or archived tasks can be deleted")
+
+    source_file = row.get("source_file", "")
+    if source_file:
+        path = Path(source_file)
+        if path.exists():
+            path.unlink()
+    delete_task_records(task_id)
+    broadcast({"type": "task_deleted", "task_id": task_id})
+    return {"task_id": task_id, "deleted": True}
 
 
 # ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@
  *  - Connect SSE stream to move cards in real time
  *  - Poll /api/tasks every 10s as fallback
  *  - Provide "New Task" modal form
- *  - "Run" / "Reset" buttons on each card
+ *  - Task action buttons on each card
  */
 
 'use strict';
@@ -15,6 +15,7 @@
 const state = {
   tasks: {},           // { [task_id]: taskRow }
   sseConnected: false,
+  openDrawerTaskId: null,
 };
 
 // ── DOM refs ─────────────────────────────────────────────────────────────────
@@ -28,7 +29,7 @@ const btnRefresh      = document.getElementById('btnRefresh');
 const sseStatusEl     = document.getElementById('sseStatus');
 const toastArea       = document.getElementById('toastArea');
 
-const COLUMNS = ['queued', 'auctioned', 'in_progress', 'subtasking', 'completed', 'failed'];
+const COLUMNS = ['queued', 'planning', 'awaiting_approval', 'auctioned', 'in_progress', 'subtasking', 'needs_input', 'verifying', 'completed', 'failed', 'blocked_by_permission', 'cancelled', 'archived'];
 
 // ── Utilities ────────────────────────────────────────────────────────────────
 
@@ -91,6 +92,16 @@ function handleSSEEvent(event) {
     return;
   }
 
+  if (type === 'task_deleted') {
+    delete state.tasks[task_id];
+    removeCardFromDOM(task_id);
+    updateCounts();
+    refreshEmptyPlaceholders();
+    if (state.openDrawerTaskId === task_id) closeDrawer();
+    toast('Task deleted', 'info');
+    return;
+  }
+
   if (type === 'state_change') {
     const { state: newState, winner_agent_id, score, actual_cost_usd } = event;
     const existing = state.tasks[task_id];
@@ -113,6 +124,16 @@ function handleSSEEvent(event) {
         }
       });
     }
+
+    if (state.openDrawerTaskId === task_id && ['awaiting_approval', 'needs_input', 'verifying', 'completed', 'failed', 'blocked_by_permission'].includes(newState)) {
+      // Completion details arrive just after the state event; refetch shortly.
+      setTimeout(() => refreshOpenDrawer(task_id), 500);
+    }
+    return;
+  }
+
+  if (['execution_event', 'needs_input', 'question_answered', 'task_output', 'artifact_created'].includes(type) && state.openDrawerTaskId === task_id) {
+    refreshOpenDrawer(task_id);
   }
 }
 
@@ -142,6 +163,73 @@ async function apiRunTask(taskId) {
 async function apiResetTask(taskId) {
   const res = await fetch(`/api/tasks/${taskId}/reset`, { method: 'POST' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function apiCancelTask(taskId) {
+  const res = await fetch(`/api/tasks/${taskId}/cancel`, { method: 'POST' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function apiArchiveTask(taskId) {
+  const res = await fetch(`/api/tasks/${taskId}/archive`, { method: 'POST' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function apiDeleteTask(taskId) {
+  const res = await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function apiAnswerQuestion(taskId, questionId, answer) {
+  const res = await fetch(`/api/tasks/${taskId}/questions/${questionId}/answer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ answer }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function apiResumeTask(taskId) {
+  const res = await fetch(`/api/tasks/${taskId}/resume`, { method: 'POST' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function apiApprovePlan(taskId) {
+  const res = await fetch(`/api/tasks/${taskId}/approve-plan`, { method: 'POST' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function apiRejectPlan(taskId) {
+  const res = await fetch(`/api/tasks/${taskId}/reject-plan`, { method: 'POST' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
   return res.json();
 }
 
@@ -192,9 +280,17 @@ function buildCard(task) {
        </div>`
     : '';
 
-  const isRunning = ['in_progress', 'auctioned', 'subtasking'].includes(task.state);
+  const isRunning = ['in_progress', 'auctioned', 'subtasking', 'verifying', 'planning'].includes(task.state);
   const isQueued  = task.state === 'queued';
-  const isDone    = ['completed', 'failed'].includes(task.state);
+  const isDone    = ['completed', 'failed', 'blocked_by_permission', 'cancelled', 'archived'].includes(task.state);
+  const isCompleted = task.state === 'completed';
+  const isFailed = task.state === 'failed';
+  const isArchived = task.state === 'archived';
+  const canArchive = isCompleted || isFailed;
+  const canRerun = isQueued || ['completed', 'failed', 'blocked_by_permission', 'cancelled'].includes(task.state);
+  const canReset = ['failed', 'blocked_by_permission', 'cancelled'].includes(task.state);
+  const needsInput = task.state === 'needs_input';
+  const awaitingApproval = task.state === 'awaiting_approval';
 
   card.innerHTML = `
     <div class="card-title">${escHtml(truncate(task.title, 80))}</div>
@@ -205,21 +301,40 @@ function buildCard(task) {
     ${agentHTML}
     ${metricsHTML}
     <div class="card-actions">
-      ${(isQueued || isDone) ? `<button class="btn-run" data-id="${escHtml(task.id)}" ${isRunning ? 'disabled' : ''}>
+      ${awaitingApproval ? `<button class="btn-run btn-approve-plan" data-id="${escHtml(task.id)}">Approve</button>` : canRerun ? `<button class="btn-run" data-id="${escHtml(task.id)}" ${isRunning ? 'disabled' : ''}>
         ${isQueued ? '▶ Run' : '▶ Re-run'}
-      </button>` : `<button class="btn-run" data-id="${escHtml(task.id)}" disabled>Running…</button>`}
-      ${isDone ? `<button class="btn-reset" data-id="${escHtml(task.id)}">↩ Reset</button>` : ''}
+      </button>` : needsInput ? `<button class="btn-run" data-id="${escHtml(task.id)}" disabled>Needs input</button>` : `<button class="btn-run" data-id="${escHtml(task.id)}" disabled>Running…</button>`}
+      ${isRunning ? `<button class="btn-reset btn-cancel" data-id="${escHtml(task.id)}">Cancel</button>` : ''}
+      ${canReset ? `<button class="btn-reset btn-reset-task" data-id="${escHtml(task.id)}">↩ Reset</button>` : ''}
+      ${canArchive ? `<button class="btn-reset btn-archive" data-id="${escHtml(task.id)}">Archive</button>` : ''}
+      ${(canArchive || isArchived) ? `<button class="btn-reset btn-delete" data-id="${escHtml(task.id)}">Delete</button>` : ''}
     </div>
   `;
 
   // Attach event listeners
   const btnRun = card.querySelector('.btn-run');
-  if (btnRun && !btnRun.disabled) {
+  if (btnRun && !btnRun.disabled && !btnRun.classList.contains('btn-approve-plan')) {
     btnRun.addEventListener('click', (e) => { e.stopPropagation(); onRunTask(task.id, btnRun); });
   }
-  const btnReset = card.querySelector('.btn-reset');
+  const btnReset = card.querySelector('.btn-reset-task');
   if (btnReset) {
     btnReset.addEventListener('click', (e) => { e.stopPropagation(); onResetTask(task.id); });
+  }
+  const btnApprove = card.querySelector('.btn-approve-plan');
+  if (btnApprove) {
+    btnApprove.addEventListener('click', (e) => { e.stopPropagation(); onApprovePlan(task.id); });
+  }
+  const btnCancelTask = card.querySelector('.btn-cancel');
+  if (btnCancelTask) {
+    btnCancelTask.addEventListener('click', (e) => { e.stopPropagation(); onCancelTask(task.id); });
+  }
+  const btnArchive = card.querySelector('.btn-archive');
+  if (btnArchive) {
+    btnArchive.addEventListener('click', (e) => { e.stopPropagation(); onArchiveTask(task.id); });
+  }
+  const btnDelete = card.querySelector('.btn-delete');
+  if (btnDelete) {
+    btnDelete.addEventListener('click', (e) => { e.stopPropagation(); onDeleteTask(task.id); });
   }
 
   // Click anywhere on the card body opens the detail drawer
@@ -345,6 +460,58 @@ async function onResetTask(taskId) {
   }
 }
 
+async function onApprovePlan(taskId) {
+  try {
+    await apiApprovePlan(taskId);
+    toast('Plan approved and dispatched', 'success');
+    setTimeout(loadBoard, 500);
+  } catch (err) {
+    toast(`Approve failed: ${err.message}`, 'error');
+  }
+}
+
+async function onCancelTask(taskId) {
+  try {
+    await apiCancelTask(taskId);
+    toast('Task cancellation requested', 'info');
+    setTimeout(loadBoard, 500);
+  } catch (err) {
+    toast(`Cancel failed: ${err.message}`, 'error');
+  }
+}
+
+async function onArchiveTask(taskId) {
+  try {
+    await apiArchiveTask(taskId);
+    const task = state.tasks[taskId];
+    if (task) {
+      const updated = { ...task, state: 'archived' };
+      state.tasks[taskId] = updated;
+      moveCard(taskId, 'archived', updated);
+      updateCounts();
+    }
+    toast('Task archived', 'info');
+  } catch (err) {
+    toast(`Archive failed: ${err.message}`, 'error');
+  }
+}
+
+async function onDeleteTask(taskId) {
+  const ok = window.confirm('Delete this task from the board? Workspace files will be left on disk.');
+  if (!ok) return;
+  try {
+    await apiDeleteTask(taskId);
+    delete state.tasks[taskId];
+    removeCardFromDOM(taskId);
+    updateCounts();
+    refreshEmptyPlaceholders();
+    if (state.openDrawerTaskId === taskId) closeDrawer();
+    toast('Task deleted', 'info');
+  } catch (err) {
+    toast(`Delete failed: ${err.message}`, 'error');
+  }
+}
+
 // ── New Task Modal ────────────────────────────────────────────────────────────
 
 function openModal() {
@@ -396,6 +563,7 @@ taskForm.addEventListener('submit', async (e) => {
   const payload = {
     title:                 document.getElementById('fTitle').value.trim(),
     description:           desc,
+    mode:                  document.getElementById('fMode').value,
     task_type:             document.getElementById('fType').value,
     required_capabilities: caps,
     max_budget:            parseFloat(document.getElementById('fBudget').value) || 1.0,
@@ -457,6 +625,7 @@ const drawerBody       = document.getElementById('drawerBody');
 const btnDrawerClose   = document.getElementById('btnDrawerClose');
 
 function openDrawer(taskId) {
+  state.openDrawerTaskId = taskId;
   // Show drawer immediately with a loading state
   drawerTitle.textContent = 'Loading…';
   drawerStateBadge.textContent = '';
@@ -478,8 +647,16 @@ function openDrawer(taskId) {
 }
 
 function closeDrawer() {
+  state.openDrawerTaskId = null;
   drawer.classList.remove('is-open');
   drawerBackdrop.classList.remove('is-open');
+}
+
+function refreshOpenDrawer(taskId) {
+  if (state.openDrawerTaskId !== taskId || !drawer.classList.contains('is-open')) return;
+  fetchDetail(taskId).then(detail => {
+    if (detail && state.openDrawerTaskId === taskId) renderDetail(detail);
+  }).catch(() => {});
 }
 
 btnDrawerClose.addEventListener('click', closeDrawer);
@@ -499,15 +676,22 @@ async function fetchDetail(taskId) {
 // State label map
 const STATE_LABELS = {
   queued:      'Todo',
+  planning:    'Planning',
+  awaiting_approval: 'Awaiting Approval',
   auctioned:   'Auctioned',
   in_progress: 'In Progress',
   subtasking:  'Subtasking',
+  needs_input: 'Needs Input',
+  verifying:   'Verifying',
   completed:   'Completed',
   failed:      'Failed',
+  blocked_by_permission: 'Blocked',
+  cancelled:   'Cancelled',
+  archived:    'Archived',
 };
 
 function renderDetail(detail) {
-  const { task, payload, last_run, winner_profile } = detail;
+  const { task, payload, last_run, winner_profile, events = [], questions = [], open_question = null, artifacts = [] } = detail;
   const stateRaw = task.state || 'queued';
 
   // Update header
@@ -575,6 +759,18 @@ function renderDetail(detail) {
     ${fabHtml}
   `));
 
+  const contractVerdict = last_run?.contract_verdict || last_run?.result?.contract_verdict || null;
+  if (stateRaw === 'failed' && contractVerdict?.reasons?.length) {
+    sections.push(section('Why This Failed', `
+      <div class="failure-reason-box">
+        <div class="failure-reason-title">Contract verdict: ${escHtml(contractVerdict.status || 'failed')}</div>
+        <ul>
+          ${contractVerdict.reasons.map(r => `<li>${escHtml(r)}</li>`).join('')}
+        </ul>
+      </div>
+    `));
+  }
+
   // ── Agent Profile ─────────────────────────────────────────────────────────
   if (winner_profile) {
     const caps = (winner_profile.specs?.capabilities || [])
@@ -606,6 +802,36 @@ function renderDetail(detail) {
       </div>
     `));
   }
+
+  // ── Live Execution Cockpit ───────────────────────────────────────────────
+  sections.push(section('Live Execution', renderCockpit(events, questions, open_question, task.id)));
+  if (stateRaw === 'awaiting_approval') {
+    sections.push(section('Plan Approval', `
+      <div class="question-card">
+        <div class="question-title">Plan is ready</div>
+        <div class="question-body">Approve to convert this task to agent mode and execute it, or reject to close it.</div>
+        <div class="question-actions">
+          <button class="btn-secondary" id="btnRejectPlan" data-task-id="${escHtml(task.id)}">Reject</button>
+          <button class="btn-primary" id="btnApprovePlanDrawer" data-task-id="${escHtml(task.id)}">Approve & Run</button>
+        </div>
+      </div>
+    `));
+  }
+  if (stateRaw === 'completed' || stateRaw === 'failed' || stateRaw === 'archived') {
+    sections.push(section('Task Management', `
+      <div class="question-card task-management-card">
+        <div class="question-title">${stateRaw === 'archived' ? 'Archived task actions' : 'Task actions'}</div>
+        <div class="question-body">Archive keeps this task on the board for reference. Delete removes its board metadata and source task JSON, but leaves workspace files on disk.</div>
+        <div class="question-actions">
+          ${stateRaw === 'completed' || stateRaw === 'failed' ? `<button class="btn-secondary" id="btnArchiveTaskDrawer" data-task-id="${escHtml(task.id)}">Archive</button>` : ''}
+          <button class="btn-secondary danger" id="btnDeleteTaskDrawer" data-task-id="${escHtml(task.id)}">Delete</button>
+        </div>
+      </div>
+    `));
+  }
+
+  // ── Artifacts ────────────────────────────────────────────────────────────
+  sections.push(section('Artifacts', renderArtifacts(artifacts, contractVerdict)));
 
   // ── Output ────────────────────────────────────────────────────────────────
   const outputText = task.output_text || last_run?.result?.output_text || '';
@@ -717,6 +943,9 @@ function renderDetail(detail) {
 
   // Render all sections
   drawerBody.innerHTML = sections.join('');
+  bindQuestionForm(task.id, open_question);
+  bindPlanApproval(task.id, stateRaw);
+  bindTaskManagement(task.id, stateRaw);
 }
 
 function section(title, content) {
@@ -726,6 +955,212 @@ function section(title, content) {
       ${content}
     </div>
   `;
+}
+
+function renderCockpit(events, questions, openQuestion, taskId) {
+  const questionHtml = openQuestion ? `
+    <div class="question-card">
+      <div class="question-title">Agent needs input</div>
+      <div class="question-body">${escHtml(openQuestion.question)}</div>
+      ${openQuestion.required_input ? `<div class="question-required">${escHtml(openQuestion.required_input)}</div>` : ''}
+      <textarea id="answerInput" class="answer-input" rows="4" placeholder="Reply with the missing context or decision..."></textarea>
+      <div class="question-actions">
+        <button class="btn-primary" id="btnAnswerResume" data-task-id="${escHtml(taskId)}" data-question-id="${escHtml(openQuestion.id)}">Reply & Resume</button>
+      </div>
+    </div>
+  ` : '';
+
+  const answeredHtml = questions
+    .filter(q => q.status === 'answered' && q.answer)
+    .map(q => `
+      <div class="event-row role-user">
+        <div class="event-meta">You answered</div>
+        <div class="event-content">${escHtml(q.answer)}</div>
+      </div>
+    `).join('');
+
+  const rows = events.length
+    ? events.map(renderEventRow).join('')
+    : '<div class="cockpit-empty">No live events yet. Run the task to stream execution here.</div>';
+
+  return `
+    <div class="cockpit">
+      ${questionHtml}
+      <div class="event-list">
+        ${rows}
+        ${answeredHtml}
+      </div>
+    </div>
+  `;
+}
+
+function renderArtifacts(artifacts, verdict) {
+  const manifest = artifacts.find(a => a.artifact_type === 'manifest');
+  const files = artifacts.filter(a => a.artifact_type !== 'manifest');
+  const metadata = manifest?.metadata || verdict?.manifest || {};
+  const sampleRows = files.slice(0, 8).map(a => `
+    <div class="artifact-row">
+      <span class="artifact-type">${escHtml(a.artifact_type || 'file')}</span>
+      <span class="artifact-path">${escHtml(a.path || '')}</span>
+      <span class="artifact-size">${escHtml(String(a.size_bytes || 0))} bytes</span>
+    </div>
+  `).join('');
+  const reasons = (verdict?.reasons || []).map(r => `<li>${escHtml(r)}</li>`).join('');
+  const failures = (metadata.failures || verdict?.manifest?.failures || []).slice(0, 8)
+    .map(f => `<li>${escHtml(f.url || '')}${f.error ? ` — ${escHtml(f.error)}` : ''}</li>`)
+    .join('');
+
+  if (!artifacts.length && !verdict) {
+    return '<div class="cockpit-empty">No artifacts recorded yet.</div>';
+  }
+
+  return `
+    <div class="artifact-panel">
+      <div class="summary-grid">
+        <div class="summary-item">
+          <div class="summary-label">Verifier</div>
+          <div class="summary-value">${escHtml(verdict?.status || '—')}</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">Files</div>
+          <div class="summary-value">${files.length}</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">Manifest Saved</div>
+          <div class="summary-value">${manifest ? 'yes' : 'no'}</div>
+        </div>
+        <div class="summary-item">
+          <div class="summary-label">Failures</div>
+          <div class="summary-value">${escHtml(String(metadata.failure_count ?? verdict?.manifest?.failure_count ?? 0))}</div>
+        </div>
+      </div>
+      ${manifest ? `<div class="artifact-manifest">Manifest: <code>${escHtml(manifest.path)}</code></div>` : ''}
+      ${metadata.workspace_path ? `<div class="artifact-manifest">Workspace: <code>${escHtml(metadata.workspace_path)}</code></div>` : ''}
+      ${metadata.output_dir ? `<div class="artifact-manifest">Output: <code>${escHtml(metadata.output_dir)}</code></div>` : ''}
+      ${sampleRows ? `<div class="artifact-list">${sampleRows}</div>` : ''}
+      ${reasons ? `<div class="artifact-failures"><strong>Verifier reasons</strong><ul>${reasons}</ul></div>` : ''}
+      ${failures ? `<div class="artifact-failures"><strong>Download failures</strong><ul>${failures}</ul></div>` : ''}
+    </div>
+  `;
+}
+
+function renderEventRow(event) {
+  const metadata = event.metadata || {};
+  const title = [
+    event.event_type || 'event',
+    event.stage ? `stage=${event.stage}` : '',
+    event.agent_id ? `agent=${event.agent_id}` : '',
+  ].filter(Boolean).join(' · ');
+  const ts = event.created_at ? new Date(event.created_at).toLocaleTimeString() : '';
+  const metrics = [
+    metadata.turn ? `turn ${metadata.turn}` : '',
+    metadata.cost_usd != null ? `$${fmt(metadata.cost_usd, 5)}` : '',
+    metadata.latency_s != null ? `${fmt(metadata.latency_s, 2)}s` : '',
+    metadata.input_tokens != null ? `${metadata.input_tokens} in` : '',
+    metadata.output_tokens != null ? `${metadata.output_tokens} out` : '',
+  ].filter(Boolean).join(' · ');
+  const content = event.content || summarizeEventMetadata(metadata);
+  return `
+    <div class="event-row role-${escHtml(event.role || 'system')}">
+      <div class="event-meta">
+        <span>${escHtml(title)}</span>
+        ${ts ? `<span>${escHtml(ts)}</span>` : ''}
+      </div>
+      ${content ? `<div class="event-content">${escHtml(content)}</div>` : ''}
+      ${metrics ? `<div class="event-metrics">${escHtml(metrics)}</div>` : ''}
+    </div>
+  `;
+}
+
+function summarizeEventMetadata(metadata) {
+  if (metadata.url) return `${metadata.status || 'fetch'} ${metadata.url}`;
+  if (metadata.question) return metadata.question;
+  if (metadata.reasoning) return metadata.reasoning;
+  return '';
+}
+
+function bindQuestionForm(taskId, openQuestion) {
+  if (!openQuestion) return;
+  const btn = document.getElementById('btnAnswerResume');
+  const input = document.getElementById('answerInput');
+  if (!btn || !input) return;
+  btn.addEventListener('click', async () => {
+    const answer = input.value.trim();
+    if (!answer) {
+      toast('Answer is required before resuming', 'error');
+      input.focus();
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Resuming...';
+    try {
+      await apiAnswerQuestion(taskId, openQuestion.id, answer);
+      await apiResumeTask(taskId);
+      toast('Task resumed with your answer', 'success');
+      setTimeout(() => refreshOpenDrawer(taskId), 500);
+      setTimeout(loadBoard, 500);
+    } catch (err) {
+      toast(`Resume failed: ${err.message}`, 'error');
+      btn.disabled = false;
+      btn.textContent = 'Reply & Resume';
+    }
+  });
+}
+
+function bindPlanApproval(taskId, stateRaw) {
+  if (stateRaw !== 'awaiting_approval') return;
+  const approve = document.getElementById('btnApprovePlanDrawer');
+  const reject = document.getElementById('btnRejectPlan');
+  if (approve) {
+    approve.addEventListener('click', async () => {
+      approve.disabled = true;
+      approve.textContent = 'Dispatching...';
+      try {
+        await apiApprovePlan(taskId);
+        toast('Plan approved and dispatched', 'success');
+        setTimeout(() => refreshOpenDrawer(taskId), 500);
+        setTimeout(loadBoard, 500);
+      } catch (err) {
+        toast(`Approve failed: ${err.message}`, 'error');
+        approve.disabled = false;
+        approve.textContent = 'Approve & Run';
+      }
+    });
+  }
+  if (reject) {
+    reject.addEventListener('click', async () => {
+      reject.disabled = true;
+      try {
+        await apiRejectPlan(taskId);
+        toast('Plan rejected', 'info');
+        setTimeout(() => refreshOpenDrawer(taskId), 500);
+        setTimeout(loadBoard, 500);
+      } catch (err) {
+        toast(`Reject failed: ${err.message}`, 'error');
+        reject.disabled = false;
+      }
+    });
+  }
+}
+
+function bindTaskManagement(taskId, stateRaw) {
+  if (!['completed', 'failed', 'archived'].includes(stateRaw)) return;
+  const archive = document.getElementById('btnArchiveTaskDrawer');
+  const del = document.getElementById('btnDeleteTaskDrawer');
+  if (archive) {
+    archive.addEventListener('click', async () => {
+      archive.disabled = true;
+      try {
+        await onArchiveTask(taskId);
+        setTimeout(() => refreshOpenDrawer(taskId), 300);
+      } catch (_) {
+        archive.disabled = false;
+      }
+    });
+  }
+  if (del) {
+    del.addEventListener('click', () => onDeleteTask(taskId));
+  }
 }
 
 // ── Boot ─────────────────────────────────────────────────────────────────────

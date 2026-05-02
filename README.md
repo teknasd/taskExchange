@@ -1,27 +1,31 @@
 # TaskExchange
 
-TaskExchange is a market-style orchestration engine for AI agents on AWS Bedrock.
-
-Each task goes through:
-
-1. **Auction** (eligible profiles bid on confidence/cost/latency)
-2. **Execution** (winner runs in agentic multi-turn mode)
-3. **Evaluation + Reputation** (score quality, update profile reputation)
-4. **Storage** (full run trace saved to JSONL)
-
-It also supports a **hybrid orchestration mode**:
-
-- Fixed stages: `retrieve -> analyze -> verify`
-- Optional dynamic subtasks for approved task types
+A market-style orchestration engine for AI agents on AWS Bedrock. Tasks are auctioned to competing agent profiles, executed in agentic multi-turn loops, evaluated, and traced end-to-end — with a Kanban web UI for real-time monitoring.
 
 ---
 
-## Why this project
+## How it works
 
-- Route tasks to the best profile instead of one fixed model
-- Keep decisions transparent (bids, winners, failures, stage traces)
-- Penalize bad behavior (fabrication signals hurt reputation)
-- Track real cost/latency and improve over time
+1. **Auction** — eligible profiles bid (confidence / cost / latency). Best score wins.
+2. **Execution** — winner runs in agentic multi-turn mode via Bedrock Converse.
+3. **Evaluation + Reputation** — output is scored; agent EMA reputation is updated.
+4. **Storage** — full run trace (bids, stages, subtasks, cost) appended to JSONL.
+
+Hybrid orchestration adds fixed stages around the winner:
+
+```
+retrieve  →  analyze  →  verify
+               ↓
+          (optional dynamic subtasks)
+```
+
+---
+
+## Architecture
+
+![TaskExchange System Flow](taskexchange-system-flow.png)
+
+Diagram source: `taskexchange-system-flow.drawio`
 
 ---
 
@@ -29,57 +33,60 @@ It also supports a **hybrid orchestration mode**:
 
 ```text
 taskexchange/
-  bedrock.py       # Bedrock client + role support
-  config.py        # env loading
-  models.py        # task/profile/bid/result models
-  registry.py      # profile loader + capability filter
-  bidding.py       # concurrent bid calls
-  scoring.py       # winner selection + constraint checks
-  execution.py     # retrieve/analyze/verify executors
-  reputation.py    # reputation + honesty/delegation penalties
-  storage.py       # JSONL persistence
-  engine.py        # orchestration core
-  cli.py           # CLI commands
+  bedrock.py       Bedrock client + IAM role support
+  config.py        .env loading
+  models.py        Task / AgentProfile / Bid / ExecutionResult / Stage models
+  registry.py      Profile loader + capability filter
+  bidding.py       Concurrent bid calls to Bedrock (with fallback)
+  scoring.py       Winner selection + constraint checks
+  execution.py     Retrieve / analyze / verify executors (agentic loop)
+  reputation.py    EMA reputation + honesty / delegation penalties
+  storage.py       JSONL persistence
+  engine.py        Orchestration core
+  cli.py           CLI commands
 
-tasks/examples/    # sample tasks
+webui/
+  app.py           FastAPI routes + startup
+  runner.py        Background task bridge (engine → FastAPI)
+  db.py            SQLite helpers
+  broadcaster.py   Server-Sent Events for live board updates
+  static/
+    index.html     Kanban board + task detail drawer
+    style.css      Dark-theme UI
+    app.js         Board logic, SSE client, drawer
+
+tasks/examples/    Sample task JSON files
 model_profiles.json
-task_runs.jsonl
+task_runs.jsonl    Run history (append-only JSONL)
 ```
-
----
-
-## Architecture
-
-Diagram source files in this repo:
-- `taskexchange-system-flow.drawio`
-- `taskexchange-system-flow.png`
-
-![TaskExchange System Flow](taskexchange-system-flow.png)
 
 ---
 
 ## Quick start
 
-### 1) Install deps
+### 1. Install deps
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 2) Create env
+### 2. Configure env
 
 ```bash
 cp .env.example .env
 ```
 
-Fill required values in `.env`:
+Required values in `.env`:
 
-- `AWS_ACCESS_KEY_ID`
-- `AWS_SECRET_ACCESS_KEY` (or `AWS_SECRET_KEY`)
-- `BEDROCK_MODEL_ID` (or `BEDROCK_INFERENCE_PROFILE_ARN`)
-- optional `ROLE_ARN`
+| Variable | Description |
+|---|---|
+| `AWS_ACCESS_KEY_ID` | AWS credentials |
+| `AWS_SECRET_ACCESS_KEY` | AWS credentials |
+| `BEDROCK_MODEL_ID` | e.g. `us.anthropic.claude-sonnet-4-6` |
+| `BEDROCK_REGION` | e.g. `us-east-1` |
+| `ROLE_ARN` | (optional) IAM role to assume |
 
-### 3) Health check
+### 3. Health check
 
 ```bash
 python -m taskexchange.cli health
@@ -87,21 +94,40 @@ python -m taskexchange.cli health
 
 ---
 
-## Run tasks
+## Web UI
 
-### Run one task
+Start the server:
+
+```bash
+uvicorn webui.app:app --reload --port 8000
+```
+
+Open `http://localhost:8000` — you get a live Kanban board with six columns:
+
+| Column | Meaning |
+|---|---|
+| Queued | Task created, not yet auctioned |
+| Auctioned | Bid round complete, winner chosen |
+| In Progress | Winner executing |
+| Subtasking | Orchestrator spawning subtasks |
+| Completed | Execution succeeded |
+| Failed | Empty output, `not_possible` response, or error |
+
+Click any card to open the **Task Detail Drawer**: full summary with input, output, model used, cost, latency, Bedrock call count, stage pipeline breakdown, subtask runs, all bids, and state timeline.
+
+New tasks can be added directly from the board via the **+ New Task** button.
+
+---
+
+## CLI
+
+### Run a single task
 
 ```bash
 python -m taskexchange.cli run --task-file tasks/examples/extraction_task.json
 ```
 
-### Run queue + task dashboard
-
-```bash
-python -m taskexchange.cli tasks --run-queue
-```
-
-### Live dashboard
+### Live task dashboard
 
 ```bash
 python -m taskexchange.cli tasks --run-queue --watch --interval 2
@@ -115,38 +141,51 @@ python -m taskexchange.cli profiles --watch --interval 2
 
 ---
 
-## Task states
+## Logs
 
-Each task JSON is updated in-place with state transitions:
+When running via the web UI, agentic activity streams directly to the uvicorn console:
 
-- `queued`
-- `auctioned`
-- `in_progress`
-- `completed`
-- `failed`
+```
+21:05:12  INFO      taskexchange.engine   TASK START  type=research   caps=['reasoning', 'research']
+21:05:12  INFO      taskexchange.engine   STAGE      retrieve    auctioning  1 capable agent(s)
+21:05:13  INFO      taskexchange.bidding    BID  fetch-url    conf=0.90  est=$0.0010  lat=5.0s  | I can fetch URLs
+21:05:13  INFO      taskexchange.engine   WINNER     fetch-url   score=0.8145  [stage=retrieve]
+21:05:18  INFO      taskexchange.execution  FETCH  OK  chars=42300  url=https://arxiv.org/...
+21:05:18  INFO      taskexchange.engine   STAGE      retrieve   done  cost=$0.00000  lat=5.21s  calls=1
+21:05:19  INFO      taskexchange.execution  EXEC  agent=research-analyst  max_turns=4
+21:05:21  INFO      taskexchange.execution    TURN  1/4  in=1240 out=312  cost=$0.00421  lat=2.34s
+21:05:21  INFO      taskexchange.execution    TURN  converged at turn 1 — stopping early
+21:05:21  INFO      taskexchange.engine   TASK END  status=failed  winner=research-analyst  score=0.0000  cost=$0.00421  lat=7.55s  calls=2  stages=2
+```
 
-State history and metrics are written directly to the task file for easy inspection.
+Every run is also appended to `task_runs.jsonl` with the full trace: bids, stage traces, subtask traces, winner profile snapshot, credibility audit, reputation delta, and final result.
 
 ---
 
-## What gets logged
+## Agent profiles
 
-Every run is appended to `task_runs.jsonl` with:
+Profiles live in `model_profiles.json`. Each profile has:
 
-- task input
-- bids
-- stage traces
-- subtask traces
-- winner + profile stats
-- credibility audit
-- reputation update
-- final result (cost/latency/calls)
+- **capabilities** — controls routing (e.g. `reasoning`, `web-retrieval`, `verification`, `orchestrator`)
+- **cost specs** — per-1M token pricing used in bid scoring
+- **system prompt** — persona injected into every Bedrock call
+- **reputation stats** — EMA-updated after each task (success rate, bid accuracy, honesty score)
+
+All profiles share the same underlying Bedrock model in this POC — differentiation comes entirely from system prompts and capabilities.
+
+---
+
+## Transparency rules
+
+- Agents that fabricate results (claim computed stats without evidence) receive an **honesty penalty** that reduces reputation.
+- Agents that honestly declare `not_possible` are **not penalized** — the task is marked `failed` (not `completed`).
+- Credibility audits run automatically; no special instructions needed in task definitions.
+- URL-based tasks require a `web-retrieval` profile to run the `retrieve` stage first.
 
 ---
 
 ## Notes
 
 - Capabilities control **routing**, not magic permissions.
-- URL-based tasks require retrieval support (`web-retrieval`) or provided source text.
-- If evidence is missing, transparent `not_possible` outcomes are preferred over guessing.
-
+- If source evidence is missing, transparent `not_possible` outcomes are preferred over hallucination.
+- The `verifier` profile runs as a fixed final stage after every `analyze` — it cannot be the primary winner.

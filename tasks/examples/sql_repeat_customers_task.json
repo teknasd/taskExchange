@@ -18,8 +18,8 @@
       "customer_id"
     ]
   },
-  "state": "completed",
-  "state_updated_at": "2026-04-08T21:32:11.807275+00:00",
+  "state": "archived",
+  "state_updated_at": "2026-05-02T10:21:30.103053+00:00",
   "last_error": "",
   "state_history": [
     {

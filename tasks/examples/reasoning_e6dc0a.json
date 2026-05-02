@@ -1,0 +1,44 @@
+{
+  "description": "https://blog.indiankanoon.org/2024/01/classifying-structure-of-court.html\n\ndownload and sumarrize this",
+  "task_type": "download",
+  "mode": "agent",
+  "required_capabilities": [
+    "web-download"
+  ],
+  "constraints": {
+    "max_budget": 1.0,
+    "max_latency": 30.0,
+    "min_confidence": 0.0
+  },
+  "evaluation": {},
+  "state": "failed",
+  "state_updated_at": "2026-05-02T10:53:42.456516+00:00",
+  "permissions": {
+    "network": true,
+    "allowed_domains": [
+      "indiankanoon.org"
+    ],
+    "write_roots": [
+      "downloads"
+    ],
+    "max_pages": 500,
+    "max_depth": 4,
+    "approval_policy": "on_request"
+  },
+  "success_contract": {
+    "requires_artifacts": true,
+    "manifest_required": true,
+    "min_files": 1,
+    "allowed_extensions": [
+      ".html",
+      ".md"
+    ],
+    "verify_paths_exist": true,
+    "min_text_chars_per_file": 1
+  },
+  "matched_skill": "IndianKanoonDownloadSkill",
+  "winner_agent_id": "crawler-downloader",
+  "last_score": 0.0,
+  "last_actual_cost_usd": 0.034086,
+  "last_actual_latency_s": 17.09678972203983
+}

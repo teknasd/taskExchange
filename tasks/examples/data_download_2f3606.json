@@ -1,0 +1,43 @@
+{
+  "description": "https://indiankanoon.org/browse/treaty-act/ this will give you lisiting page for all the  international acts listing page will lead to calaender page go directly to entire year\n\ngo to all page and download all the acts in seperate html or actname.md",
+  "task_type": "download",
+  "mode": "tool",
+  "required_capabilities": [
+    "web-download"
+  ],
+  "constraints": {
+    "max_budget": 3.05,
+    "max_latency": 300.0,
+    "min_confidence": 0.0
+  },
+  "evaluation": {},
+  "permissions": {
+    "network": true,
+    "allowed_domains": [
+      "indiankanoon.org"
+    ],
+    "write_roots": [
+      "downloads"
+    ],
+    "max_pages": 500,
+    "max_depth": 4,
+    "approval_policy": "on_request"
+  },
+  "success_contract": {
+    "requires_artifacts": true,
+    "manifest_required": true,
+    "min_files": 1,
+    "allowed_extensions": [
+      ".html",
+      ".md"
+    ],
+    "verify_paths_exist": true,
+    "min_text_chars_per_file": 1
+  },
+  "state": "archived",
+  "state_updated_at": "2026-05-02T10:52:41.947373+00:00",
+  "winner_agent_id": "crawler-downloader",
+  "last_score": 0.0,
+  "last_actual_cost_usd": 0.069261,
+  "last_actual_latency_s": 60.483655624091625
+}

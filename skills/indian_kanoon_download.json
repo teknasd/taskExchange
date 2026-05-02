@@ -1,0 +1,24 @@
+{
+  "name": "IndianKanoonDownloadSkill",
+  "description": "Download Indian Kanoon browse pages and linked documents as HTML and Markdown artifacts.",
+  "matches": ["indiankanoon.org", "download acts", "browse/treaty-act"],
+  "default_mode": "tool",
+  "default_task_type": "download",
+  "default_capabilities": ["web-download"],
+  "default_permissions": {
+    "network": true,
+    "allowed_domains": ["indiankanoon.org"],
+    "write_roots": ["downloads"],
+    "max_pages": 500,
+    "max_depth": 4,
+    "approval_policy": "on_request"
+  },
+  "default_contract": {
+    "requires_artifacts": true,
+    "manifest_required": true,
+    "min_files": 1,
+    "allowed_extensions": [".html", ".md"],
+    "verify_paths_exist": true,
+    "min_text_chars_per_file": 1
+  }
+}

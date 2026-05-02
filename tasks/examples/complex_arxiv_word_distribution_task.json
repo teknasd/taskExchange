@@ -29,8 +29,8 @@
       "reason"
     ]
   },
-  "state": "failed",
-  "state_updated_at": "",
+  "state": "archived",
+  "state_updated_at": "2026-05-02T10:52:45.359319+00:00",
   "winner_agent_id": "research-analyst",
   "last_score": 0.0,
   "last_actual_cost_usd": 0.081042,

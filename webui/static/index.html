@@ -58,6 +58,32 @@
         <div class="column-body" id="col-queued"></div>
       </div>
 
+      <!-- Planning -->
+      <div class="column" data-state="planning">
+        <div class="column-header" style="--col-color: #9B59B6">
+          <div class="col-title-row">
+            <span class="col-dot pulse" style="background:#9B59B6"></span>
+            <span class="col-title">Planning</span>
+            <span class="col-count" id="count-planning">0</span>
+          </div>
+          <span class="col-hint">Building plan</span>
+        </div>
+        <div class="column-body" id="col-planning"></div>
+      </div>
+
+      <!-- Awaiting Approval -->
+      <div class="column" data-state="awaiting_approval">
+        <div class="column-header" style="--col-color: #DDB247">
+          <div class="col-title-row">
+            <span class="col-dot" style="background:#DDB247"></span>
+            <span class="col-title">Approval</span>
+            <span class="col-count" id="count-awaiting_approval">0</span>
+          </div>
+          <span class="col-hint">Plan ready</span>
+        </div>
+        <div class="column-body" id="col-awaiting_approval"></div>
+      </div>
+
       <!-- Auctioned -->
       <div class="column" data-state="auctioned">
         <div class="column-header" style="--col-color: #F5A623">
@@ -97,6 +123,32 @@
         <div class="column-body" id="col-subtasking"></div>
       </div>
 
+      <!-- Needs Input -->
+      <div class="column" data-state="needs_input">
+        <div class="column-header" style="--col-color: #DDB247">
+          <div class="col-title-row">
+            <span class="col-dot pulse" style="background:#DDB247"></span>
+            <span class="col-title">Needs Input</span>
+            <span class="col-count" id="count-needs_input">0</span>
+          </div>
+          <span class="col-hint">Waiting for you</span>
+        </div>
+        <div class="column-body" id="col-needs_input"></div>
+      </div>
+
+      <!-- Verifying -->
+      <div class="column" data-state="verifying">
+        <div class="column-header" style="--col-color: #4AA3DF">
+          <div class="col-title-row">
+            <span class="col-dot pulse" style="background:#4AA3DF"></span>
+            <span class="col-title">Verifying</span>
+            <span class="col-count" id="count-verifying">0</span>
+          </div>
+          <span class="col-hint">Checking contract</span>
+        </div>
+        <div class="column-body" id="col-verifying"></div>
+      </div>
+
       <!-- Completed -->
       <div class="column" data-state="completed">
         <div class="column-header" style="--col-color: #27AE60">
@@ -123,6 +175,45 @@
         <div class="column-body" id="col-failed"></div>
       </div>
 
+      <!-- Blocked -->
+      <div class="column" data-state="blocked_by_permission">
+        <div class="column-header" style="--col-color: #C0392B">
+          <div class="col-title-row">
+            <span class="col-dot" style="background:#C0392B"></span>
+            <span class="col-title">Blocked</span>
+            <span class="col-count" id="count-blocked_by_permission">0</span>
+          </div>
+          <span class="col-hint">Permission required</span>
+        </div>
+        <div class="column-body" id="col-blocked_by_permission"></div>
+      </div>
+
+      <!-- Cancelled -->
+      <div class="column" data-state="cancelled">
+        <div class="column-header" style="--col-color: #7F8C8D">
+          <div class="col-title-row">
+            <span class="col-dot" style="background:#7F8C8D"></span>
+            <span class="col-title">Cancelled</span>
+            <span class="col-count" id="count-cancelled">0</span>
+          </div>
+          <span class="col-hint">Stopped by user</span>
+        </div>
+        <div class="column-body" id="col-cancelled"></div>
+      </div>
+
+      <!-- Archived -->
+      <div class="column" data-state="archived">
+        <div class="column-header" style="--col-color: #566573">
+          <div class="col-title-row">
+            <span class="col-dot" style="background:#566573"></span>
+            <span class="col-title">Archived</span>
+            <span class="col-count" id="count-archived">0</span>
+          </div>
+          <span class="col-hint">Kept for reference</span>
+        </div>
+        <div class="column-body" id="col-archived"></div>
+      </div>
+
     </div>
   </main>
 
@@ -145,6 +236,16 @@
           <span class="field-error" id="errDescription" hidden>Description is required.</span>
         </div>
         <div class="form-row">
+          <div class="form-group flex-1">
+            <label for="fMode">Mode</label>
+            <select id="fMode" name="mode">
+              <option value="agent" selected>agent</option>
+              <option value="ask">ask</option>
+              <option value="plan">plan</option>
+              <option value="review">review</option>
+              <option value="tool">tool</option>
+            </select>
+          </div>
           <div class="form-group flex-1">
             <label for="fType">Task Type</label>
             <select id="fType" name="task_type">
@@ -205,6 +306,6 @@
 
   </aside>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=archive-failed-actions-20260502"></script>
 </body>
 </html>

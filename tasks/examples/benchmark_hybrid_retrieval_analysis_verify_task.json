@@ -29,12 +29,12 @@
       "verification_notes"
     ]
   },
-  "state": "queued",
-  "state_updated_at": "",
-  "winner_agent_id": "",
-  "last_score": 0.0,
-  "last_actual_cost_usd": 0.0,
-  "last_actual_latency_s": 0.0,
+  "state": "archived",
+  "state_updated_at": "2026-05-02T10:21:33.611086+00:00",
+  "winner_agent_id": "research-analyst",
+  "last_score": 0.05949198949963895,
+  "last_actual_cost_usd": 0.19863599999999998,
+  "last_actual_latency_s": 82.83634820493171,
   "last_error": "",
   "state_history": []
 }

@@ -6,6 +6,7 @@ import asyncio
 from datetime import datetime, timezone
 import json
 import logging
+from pathlib import Path
 import re
 from typing import Any, Callable
 from uuid import uuid4
@@ -13,8 +14,10 @@ from uuid import uuid4
 from taskexchange.bedrock import build_bedrock_client, validate_bedrock_config, verify_bedrock_model
 from taskexchange.bidding import BiddingEngine
 from taskexchange.config import Settings
+from taskexchange.contracts import artifacts_from_manifest, verify_success_contract
 from taskexchange.execution import BedrockExecutionEngine
-from taskexchange.models import ExecutionResult, StageTrace, SubtaskResult, SubtaskSpec, Task, TaskStatus
+from taskexchange.hooks import run_hooks
+from taskexchange.models import AgentProfile, ExecutionResult, StageTrace, SubtaskResult, SubtaskSpec, Task, TaskMode, TaskStatus
 from taskexchange.reputation import ReputationSystem
 from taskexchange.registry import AgentRegistry
 from taskexchange.scoring import select_winner
@@ -34,6 +37,85 @@ def _is_not_possible(output_text: str) -> bool:
         # plain prose fallbacks
         or "not_possible" in text
     )
+
+
+def _parse_needs_input(output_text: str) -> dict[str, str] | None:
+    """Return a blocking clarification request if the agent emitted one."""
+    match = re.search(r"\{.*\}", output_text, flags=re.DOTALL)
+    if not match:
+        return None
+    try:
+        payload = json.loads(match.group(0))
+    except Exception:
+        return None
+    if str(payload.get("status", "")).lower() != "needs_input":
+        return None
+    question = str(payload.get("question", "")).strip()
+    required_input = str(payload.get("required_input", "")).strip()
+    if not question:
+        question = "I need more information before I can continue."
+    return {"question": question, "required_input": required_input}
+
+
+def _is_blocked_by_permission(output_text: str) -> bool:
+    text = output_text.lower()
+    return '"status": "blocked_by_permission"' in text or '"status":"blocked_by_permission"' in text
+
+
+def _requires_summary(task: Task) -> bool:
+    text = f"{task.task_type} {task.description}".lower()
+    return any(word in text for word in ("summarize", "summarise", "summary", "sumarrize"))
+
+
+def _is_download_task(task: Task) -> bool:
+    return task.task_type == "download" or "web-download" in set(task.required_capabilities)
+
+
+def _manifest_path_from_output(output_text: str) -> str:
+    match = re.search(r"Manifest:\s*(.+)", output_text)
+    return match.group(1).strip() if match else ""
+
+
+def _markdown_evidence_from_manifest(manifest_path: str, *, max_chars: int = 24000) -> str:
+    if not manifest_path:
+        return ""
+    path = Path(manifest_path)
+    if not path.exists():
+        return ""
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return ""
+    chunks: list[str] = []
+    remaining = max_chars
+    for item in manifest.get("saved_files", []) or []:
+        md_path = Path(str(item.get("md_path", "")))
+        if not md_path.exists() or remaining <= 0:
+            continue
+        text = md_path.read_text(encoding="utf-8", errors="ignore")
+        excerpt = text[:remaining]
+        chunks.append(f"Source: {item.get('url', '')}\nFile: {md_path}\n\n{excerpt}")
+        remaining -= len(excerpt)
+    return "\n\n---\n\n".join(chunks)
+
+
+def _build_runtime_plan(task: Task) -> dict[str, Any]:
+    steps: list[dict[str, Any]] = []
+    if _extract_urls_for_task(task):
+        steps.append({"stage": "retrieve", "purpose": "Fetch URL metadata/context for bidding and oversight."})
+    if _is_download_task(task):
+        steps.append({"stage": "download", "purpose": "Write HTML/Markdown artifacts into the task workspace."})
+    if _requires_summary(task):
+        steps.append({"stage": "summarize", "purpose": "Read downloaded Markdown artifacts and generate the requested summary."})
+    steps.append({"stage": "verify", "purpose": "Verify answer quality and run deterministic success contract checks."})
+    return {
+        "plan_status": "ready",
+        "steps": steps,
+        "expectations": {
+            "requires_artifacts": _is_download_task(task),
+            "requires_summary": _requires_summary(task),
+        },
+    }
 
 
 def _evaluate(task: Task, output_text: str) -> float:
@@ -122,6 +204,8 @@ class TaskExchange:
         self.registry = AgentRegistry.from_json_file(settings.profiles_path)
         # Force all profiles to use the same Bedrock connection target for POC.
         for agent in self.registry.agents:
+            if agent.provider == "tool" or agent.kind == "tool":
+                continue
             agent.model_id = settings.bedrock_model_id
             agent.provider = settings.bedrock_provider
         self.bedrock_client = build_bedrock_client(
@@ -155,6 +239,18 @@ class TaskExchange:
                 return
             state_callback(event, payload)
 
+        def emit_hooks(event_name: str, payload: dict[str, Any]) -> None:
+            for hook_result in run_hooks(event_name, payload):
+                emit(
+                    "execution_event",
+                    {
+                        "event_type": f"hook:{event_name}",
+                        "role": "system",
+                        "content": str(hook_result.get("content", "")),
+                        "metadata": hook_result,
+                    },
+                )
+
         logger.info(
             "=" * 70,
         )
@@ -164,6 +260,29 @@ class TaskExchange:
             task.required_capabilities,
         )
         logger.info("  desc=%s", task.description[:120])
+        emit_hooks("TaskStarted", {"task_type": task.task_type, "mode": task.mode.value})
+        if task.mode in {TaskMode.ASK, TaskMode.PLAN, TaskMode.REVIEW}:
+            return self._run_non_executing_mode(task, emit)
+        runtime_plan = _build_runtime_plan(task)
+        emit(
+            "execution_event",
+            {
+                "event_type": "task_started",
+                "role": "system",
+                "content": f"Task started: {task.description[:300]}",
+                "metadata": {"task_type": task.task_type, "required_capabilities": task.required_capabilities},
+            },
+        )
+        emit(
+            "execution_event",
+            {
+                "event_type": "task_plan_created",
+                "role": "system",
+                "content": "Execution plan created: "
+                + " -> ".join(str(step.get("stage", "")) for step in runtime_plan["steps"]),
+                "metadata": runtime_plan,
+            },
+        )
 
         total_actual_cost = 0.0
         total_actual_latency = 0.0
@@ -181,6 +300,10 @@ class TaskExchange:
             allowed_agent_ids: set[str] | None = None,
         ):
             capable = self.registry.filter_capable(stage_task)
+            emit_hooks(
+                "PreAuction",
+                {"stage": stage_name, "task_type": stage_task.task_type, "capabilities": stage_task.required_capabilities},
+            )
             if not capable:
                 raise ValueError(f"No capable agents for stage '{stage_name}'")
             logger.info(
@@ -191,6 +314,18 @@ class TaskExchange:
             bids = await self.bidding.run_bid_round(task=stage_task, agents=capable)
             if not bids:
                 raise ValueError(f"Bid round failed for stage '{stage_name}'")
+            for bid in bids:
+                emit(
+                    "execution_event",
+                    {
+                        "event_type": "bid_received",
+                        "stage": stage_name,
+                        "agent_id": bid.agent_id,
+                        "role": "agent",
+                        "content": bid.reasoning,
+                        "metadata": bid.model_dump(mode="json"),
+                    },
+                )
             agents_by_id = {a.profile_name: a for a in capable}
             winner_bid, winner_score = select_winner(
                 task=stage_task,
@@ -209,6 +344,21 @@ class TaskExchange:
                 winner_bid.latency_estimate_s,
                 stage_name,
             )
+            emit(
+                "execution_event",
+                {
+                    "event_type": "stage_winner",
+                    "stage": stage_name,
+                    "agent_id": winner.profile_name,
+                    "role": "system",
+                    "content": f"{winner.profile_name} won {stage_name}.",
+                    "metadata": {
+                        "score": float(winner_score),
+                        "estimated_cost_usd": winner_bid.cost_estimate_usd,
+                        "estimated_latency_s": winner_bid.latency_estimate_s,
+                    },
+                },
+            )
             return capable, bids, winner, winner_bid, winner_score
 
         # Stage 1: retrieve (auctioned) when URLs are present.
@@ -226,6 +376,15 @@ class TaskExchange:
                 }
             )
             emit("stage_update", {"stage": "retrieve", "status": "auctioning"})
+            emit(
+                "execution_event",
+                {
+                    "event_type": "stage_started",
+                    "stage": "retrieve",
+                    "role": "system",
+                    "content": "Retrieval stage started.",
+                },
+            )
             retrieval_capable, retrieval_bids, retrieval_winner, retrieval_bid, retrieval_score = await auction_stage(
                 stage_name="retrieve", stage_task=retrieval_task
             )
@@ -240,7 +399,7 @@ class TaskExchange:
                 },
             )
             retrieval_output, retrieval_cost, retrieval_latency, retrieval_calls = self.execution.execute_stage(
-                stage="retrieve", task=retrieval_task, agent=retrieval_winner
+                stage="retrieve", task=retrieval_task, agent=retrieval_winner, event_callback=emit
             )
             total_actual_cost += retrieval_cost
             total_actual_latency += retrieval_latency
@@ -275,6 +434,15 @@ class TaskExchange:
 
         # Stage 2: analyze (auctioned on original capabilities)
         emit("stage_update", {"stage": "analyze", "status": "auctioning"})
+        emit(
+            "execution_event",
+            {
+                "event_type": "stage_started",
+                "stage": "analyze",
+                "role": "system",
+                "content": "Analysis stage started.",
+            },
+        )
         analyze_capable, analyze_bids, analyze_winner, analyze_bid, analyze_score = await auction_stage(
             stage_name="analyze", stage_task=task
         )
@@ -303,6 +471,7 @@ class TaskExchange:
             task=task,
             agent=analyze_winner,
             evidence_text=source_evidence,
+            event_callback=emit,
         )
         total_actual_cost += analysis_cost
         total_actual_latency += analysis_latency
@@ -329,9 +498,146 @@ class TaskExchange:
             analysis_calls,
         )
         emit("stage_update", {"stage": "analyze", "status": "completed"})
+        needs_input = _parse_needs_input(analysis_output)
+        if needs_input:
+            emit(
+                "needs_input",
+                {
+                    "winner_agent_id": analyze_winner.profile_name,
+                    "question": needs_input["question"],
+                    "required_input": needs_input["required_input"],
+                    "stage": "analyze",
+                    "output_text": analysis_output,
+                    "actual_cost_usd": total_actual_cost,
+                    "actual_latency_s": total_actual_latency,
+                    "execution_calls": total_execution_calls,
+                    "stage_count": len(stage_traces),
+                    "subtask_count": len(subtask_runs),
+                },
+            )
+            logger.info("TASK PAUSED  needs_input  winner=%s", analyze_winner.profile_name)
+            return ExecutionResult(
+                status=TaskStatus.NEEDS_INPUT,
+                winner_agent_id=analyze_winner.profile_name,
+                output_text=analysis_output,
+                score=0.0,
+                estimated_cost_usd=analyze_bid.cost_estimate_usd,
+                estimated_latency_s=analyze_bid.latency_estimate_s,
+                actual_cost_usd=total_actual_cost,
+                actual_latency_s=total_actual_latency,
+                execution_calls=total_execution_calls,
+            )
 
         # Hybrid branch: optional dynamic subtasks for approved task types.
         final_candidate = analysis_output
+        if _requires_summary(task) and _is_download_task(task):
+            manifest_path = _manifest_path_from_output(analysis_output)
+            markdown_evidence = _markdown_evidence_from_manifest(manifest_path)
+            if markdown_evidence.strip():
+                summarize_task = task.model_copy(
+                    update={
+                        "description": (
+                            "Summarize the downloaded Markdown artifact(s) for the original user request. "
+                            "Use only the artifact evidence below. Include a concise summary, key points, "
+                            "and the source file path(s)."
+                        ),
+                        "task_type": "summarization",
+                        "required_capabilities": ["generation"],
+                        "constraints": task.constraints.model_copy(update={"min_confidence": 0.0}),
+                        "evaluation": {"type": "keyword", "required_keywords": ["summary"]},
+                    }
+                )
+                emit("stage_update", {"stage": "summarize", "status": "auctioning"})
+                emit(
+                    "execution_event",
+                    {
+                        "event_type": "stage_started",
+                        "stage": "summarize",
+                        "role": "system",
+                        "content": "Summarization stage started from downloaded artifacts.",
+                        "metadata": {"manifest_path": manifest_path},
+                    },
+                )
+                (
+                    summarize_capable,
+                    summarize_bids,
+                    summarize_winner,
+                    summarize_bid,
+                    summarize_score,
+                ) = await auction_stage(stage_name="summarize", stage_task=summarize_task)
+                emit(
+                    "stage_update",
+                    {
+                        "stage": "summarize",
+                        "status": "in_progress",
+                        "winner_agent_id": summarize_winner.profile_name,
+                        "eligible_count": len(summarize_capable),
+                        "bid_count": len(summarize_bids),
+                    },
+                )
+                summary_output, summary_cost, summary_latency, summary_calls = self.execution.execute_stage(
+                    stage="analyze",
+                    task=summarize_task,
+                    agent=summarize_winner,
+                    evidence_text=markdown_evidence,
+                    event_callback=emit,
+                )
+                total_actual_cost += summary_cost
+                total_actual_latency += summary_latency
+                total_execution_calls += summary_calls
+                residual_budget = max(0.0, residual_budget - summary_cost)
+                residual_latency = max(0.0, residual_latency - summary_latency)
+                stage_traces.append(
+                    StageTrace(
+                        stage="summarize",
+                        winner_agent_id=summarize_winner.profile_name,
+                        status="completed",
+                        score=float(summarize_score),
+                        estimated_cost_usd=summarize_bid.cost_estimate_usd,
+                        estimated_latency_s=summarize_bid.latency_estimate_s,
+                        actual_cost_usd=summary_cost,
+                        actual_latency_s=summary_latency,
+                        execution_calls=summary_calls,
+                    )
+                )
+                logger.info(
+                    "STAGE      summarize  done  cost=$%.5f  lat=%.2fs  calls=%d",
+                    summary_cost,
+                    summary_latency,
+                    summary_calls,
+                )
+                emit(
+                    "execution_event",
+                    {
+                        "event_type": "summary_completed",
+                        "stage": "summarize",
+                        "agent_id": summarize_winner.profile_name,
+                        "role": "agent",
+                        "content": summary_output,
+                        "metadata": {
+                            "manifest_path": manifest_path,
+                            "cost_usd": summary_cost,
+                            "latency_s": summary_latency,
+                        },
+                    },
+                )
+                emit("stage_update", {"stage": "summarize", "status": "completed"})
+                final_candidate = (
+                    f"{analysis_output}\n\n"
+                    "Summary:\n"
+                    f"{summary_output}"
+                )
+            else:
+                emit(
+                    "execution_event",
+                    {
+                        "event_type": "summary_skipped",
+                        "stage": "summarize",
+                        "role": "system",
+                        "content": "Summary requested, but no Markdown artifact evidence was available.",
+                        "metadata": {"manifest_path": manifest_path},
+                    },
+                )
         orchestrator_caps = set(analyze_winner.specs.capabilities)
         dynamic_enabled = (
             task.orchestrate_subtasks
@@ -398,6 +704,7 @@ class TaskExchange:
                         agent=sub_winner,
                         candidate_output=analysis_output,
                         evidence_text=source_evidence,
+                        event_callback=emit,
                     )
                     total_actual_cost += sub_cost
                     total_actual_latency += sub_latency
@@ -468,6 +775,15 @@ class TaskExchange:
         if not verify_capable:
             verify_task = verify_task.model_copy(update={"required_capabilities": ["reasoning"]})
         emit("stage_update", {"stage": "verify", "status": "auctioning"})
+        emit(
+            "execution_event",
+            {
+                "event_type": "stage_started",
+                "stage": "verify",
+                "role": "system",
+                "content": "Verification stage started.",
+            },
+        )
         try:
             verify_capable, verify_bids, verify_winner, verify_bid, verify_score = await auction_stage(
                 stage_name="verify", stage_task=verify_task
@@ -488,6 +804,7 @@ class TaskExchange:
                 agent=verify_winner,
                 candidate_output=final_candidate,
                 evidence_text=source_evidence,
+                event_callback=emit,
             )
             total_actual_cost += verify_cost
             total_actual_latency += verify_latency
@@ -514,10 +831,16 @@ class TaskExchange:
             )
             emit("stage_update", {"stage": "verify", "status": "completed"})
             verify_parsed = _parse_verification_output(verify_output)
-            output_text = (
-                verify_parsed.get("improved_answer", "").strip()
-                or final_candidate
-            )
+            # Tool outputs are execution evidence. Do not replace a manifest-bearing
+            # downloader summary with verifier prose, or contract verification loses
+            # the artifact path it must inspect.
+            if task.task_type == "download" or "web-download" in set(task.required_capabilities):
+                output_text = final_candidate
+            else:
+                output_text = (
+                    verify_parsed.get("improved_answer", "").strip()
+                    or final_candidate
+                )
         except Exception as exc:
             logger.warning("STAGE      verify     SKIPPED  %s", exc)
             stage_traces.append(
@@ -530,6 +853,9 @@ class TaskExchange:
             )
             emit("stage_update", {"stage": "verify", "status": "skipped", "error": str(exc)})
             output_text = final_candidate
+
+        manifest_match = re.search(r"Manifest:\s*(.+)", output_text)
+        result_artifacts = artifacts_from_manifest(manifest_match.group(1).strip()) if manifest_match else []
 
         eval_score = _evaluate(task, output_text)
         credibility = _credibility_audit(task, output_text)
@@ -544,10 +870,75 @@ class TaskExchange:
         # Mark as FAILED if output is empty OR agent declared it cannot do the task.
         # An honest "not_possible" response is a failure (task not done), not a fabrication.
         status = (
-            TaskStatus.FAILED
+            TaskStatus.BLOCKED_BY_PERMISSION
+            if _is_blocked_by_permission(output_text)
+            else TaskStatus.FAILED
             if not output_text.strip() or _is_not_possible(output_text)
             else TaskStatus.SUCCESS
         )
+        if _is_blocked_by_permission(output_text):
+            status = TaskStatus.BLOCKED_BY_PERMISSION
+        provisional_result = ExecutionResult(
+            status=status,
+            winner_agent_id=analyze_winner.profile_name,
+            output_text=output_text,
+            score=float(analyze_score * eval_score),
+            estimated_cost_usd=analyze_bid.cost_estimate_usd,
+            estimated_latency_s=analyze_bid.latency_estimate_s,
+            actual_cost_usd=total_actual_cost,
+            actual_latency_s=total_actual_latency,
+            execution_calls=total_execution_calls,
+            artifacts=result_artifacts,
+        )
+        emit(
+            "verifying",
+            {
+                "winner_agent_id": analyze_winner.profile_name,
+                "stage_count": len(stage_traces),
+                "subtask_count": len(subtask_runs),
+                "actual_cost_usd": total_actual_cost,
+                "actual_latency_s": total_actual_latency,
+            },
+        )
+        contract_verdict = verify_success_contract(task, provisional_result)
+        if _requires_summary(task) and "summary:" not in output_text.lower():
+            contract_verdict = {
+                **contract_verdict,
+                "status": "failed",
+                "reasons": [
+                    *(contract_verdict.get("reasons", []) or []),
+                    "summary was requested but no summary section was produced",
+                ],
+                "expectations": {
+                    **(contract_verdict.get("expectations", {}) or {}),
+                    "requires_summary": True,
+                },
+            }
+        emit_hooks("PreComplete", {"contract_verdict": contract_verdict, "status": status.value})
+        provisional_result.contract_verdict = contract_verdict
+        if contract_verdict.get("status") == "needs_input":
+            status = TaskStatus.NEEDS_INPUT
+            emit(
+                "needs_input",
+                {
+                    "winner_agent_id": analyze_winner.profile_name,
+                    "question": "The verifier needs more input before completion.",
+                    "required_input": "; ".join(contract_verdict.get("reasons", [])),
+                    "stage": "verifying",
+                    "output_text": output_text,
+                    "actual_cost_usd": total_actual_cost,
+                    "actual_latency_s": total_actual_latency,
+                    "execution_calls": total_execution_calls,
+                    "stage_count": len(stage_traces),
+                    "subtask_count": len(subtask_runs),
+                    "contract_verdict": contract_verdict,
+                },
+            )
+            emit_hooks("NeedsInput", {"contract_verdict": contract_verdict})
+        elif contract_verdict.get("status") == "failed":
+            status = TaskStatus.FAILED
+            eval_score = 0.0
+
         delegated_subtask_failures = sum(1 for s in subtask_runs if s.status == TaskStatus.FAILED)
         delegated_subtask_fabrications = sum(1 for s in subtask_runs if s.likely_fabrication)
         reputation_update = self.reputation.update_winner(
@@ -574,6 +965,8 @@ class TaskExchange:
             actual_cost_usd=total_actual_cost,
             actual_latency_s=total_actual_latency,
             execution_calls=total_execution_calls,
+            artifacts=result_artifacts,
+            contract_verdict=contract_verdict,
         )
         append_jsonl(
             self.settings.task_history_path,
@@ -599,6 +992,8 @@ class TaskExchange:
                     "max_turns_config": self.settings.execution_agentic_max_turns,
                     "max_tokens_per_turn_config": self.settings.execution_max_tokens_per_turn,
                 },
+                "contract_verdict": contract_verdict,
+                "artifacts": [artifact.model_dump(mode="json") for artifact in result_artifacts],
                 "result": result.model_dump(mode="json"),
             },
         )
@@ -615,8 +1010,11 @@ class TaskExchange:
             len(subtask_runs),
         )
         logger.info("=" * 70)
+        if status == TaskStatus.NEEDS_INPUT:
+            return result
+        final_event = "completed" if status == TaskStatus.SUCCESS else "blocked_by_permission" if status == TaskStatus.BLOCKED_BY_PERMISSION else "failed"
         emit(
-            "completed" if status == TaskStatus.SUCCESS else "failed",
+            final_event,
             {
                 "winner_agent_id": analyze_winner.profile_name,
                 "score": result.score,
@@ -626,6 +1024,70 @@ class TaskExchange:
                 "subtask_count": len(subtask_runs),
                 "failed_subtasks": delegated_subtask_failures,
                 "fabrication_flags": delegated_subtask_fabrications,
+                "contract_verdict": contract_verdict,
+                "artifacts": [artifact.model_dump(mode="json") for artifact in result_artifacts],
+            },
+        )
+        return result
+
+    def _run_non_executing_mode(
+        self,
+        task: Task,
+        emit: Callable[[str, dict[str, Any]], None],
+    ) -> ExecutionResult:
+        capable = self.registry.filter_capable(
+            task.model_copy(update={"required_capabilities": task.required_capabilities or ["reasoning"]})
+        )
+        if not capable:
+            capable = list(self.registry.agents)
+        agent: AgentProfile = capable[0]
+        if task.mode == TaskMode.PLAN:
+            emit("planning", {"winner_agent_id": agent.profile_name})
+            prompt = (
+                "Create a concrete execution plan. Do not execute tools or claim work is done. "
+                "Return steps, risks, permissions needed, success contract, and questions.\n\n"
+                f"{task.description}"
+            )
+            status = TaskStatus.NEEDS_INPUT
+            final_event = "awaiting_approval"
+        elif task.mode == TaskMode.REVIEW:
+            emit("in_progress", {"winner_agent_id": agent.profile_name})
+            prompt = f"Review this task/output/artifacts and report findings first:\n\n{task.description}"
+            status = TaskStatus.SUCCESS
+            final_event = "completed"
+        else:
+            emit("in_progress", {"winner_agent_id": agent.profile_name})
+            prompt = f"Answer this question without taking external side effects:\n\n{task.description}"
+            status = TaskStatus.SUCCESS
+            final_event = "completed"
+
+        output, cost, calls = self.execution._analysis_loop(
+            prompt_text=prompt,
+            agent=agent,
+            stage=task.mode.value,
+            event_callback=emit,
+        )
+        result = ExecutionResult(
+            status=status,
+            winner_agent_id=agent.profile_name,
+            output_text=output,
+            score=1.0 if output.strip() else 0.0,
+            estimated_cost_usd=0.0,
+            estimated_latency_s=0.0,
+            actual_cost_usd=cost,
+            actual_latency_s=0.0,
+            execution_calls=calls,
+        )
+        emit(
+            final_event,
+            {
+                "winner_agent_id": agent.profile_name,
+                "score": result.score,
+                "actual_cost_usd": result.actual_cost_usd,
+                "actual_latency_s": result.actual_latency_s,
+                "stage_count": 1,
+                "subtask_count": 0,
+                "output_text": output,
             },
         )
         return result

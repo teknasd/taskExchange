@@ -154,7 +154,22 @@ def _cmd_profiles(settings: Settings, watch: bool, interval: float) -> int:
         time.sleep(interval)
 
 
-_TASK_STATES = {"queued", "auctioned", "in_progress", "completed", "failed"}
+_TASK_STATES = {
+    "queued",
+    "planning",
+    "awaiting_approval",
+    "auctioned",
+    "in_progress",
+    "subtasking",
+    "needs_input",
+    "verifying",
+    "blocked_by_permission",
+    "repairing",
+    "cancelled",
+    "archived",
+    "completed",
+    "failed",
+}
 
 
 def _now_utc_iso() -> str:
@@ -246,7 +261,22 @@ def _build_task_rows(tasks_dir: str) -> list[dict[str, str]]:
             }
         )
 
-    state_rank = {"in_progress": 0, "auctioned": 1, "queued": 2, "failed": 3, "completed": 4}
+    state_rank = {
+        "in_progress": 0,
+        "subtasking": 1,
+        "auctioned": 2,
+        "planning": 3,
+        "verifying": 4,
+        "awaiting_approval": 5,
+        "needs_input": 6,
+        "blocked_by_permission": 7,
+        "repairing": 8,
+        "cancelled": 9,
+        "archived": 10,
+        "queued": 11,
+        "failed": 12,
+        "completed": 13,
+    }
     rows.sort(key=lambda r: (state_rank.get(r["state"], 9), r["task"]))
     return rows
 

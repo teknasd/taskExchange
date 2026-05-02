@@ -17,6 +17,9 @@ env/
 # Local runtime artifacts
 task_runs.jsonl
 *.log
+downloads/
+workspaces/
+tasks.db
 
 # OS / editor noise
 .DS_Store

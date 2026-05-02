@@ -21,8 +21,8 @@
       "risk"
     ]
   },
-  "state": "completed",
-  "state_updated_at": "2026-04-08T21:41:13.082451+00:00",
+  "state": "archived",
+  "state_updated_at": "2026-05-02T10:21:32.473306+00:00",
   "winner_agent_id": "reasoner",
   "last_score": 0.2816901408450704,
   "last_actual_cost_usd": 0.013062,

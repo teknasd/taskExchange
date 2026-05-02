@@ -48,11 +48,40 @@ def _target_model(agent: AgentProfile) -> str:
     return agent.model_id or agent.inference_profile_arn
 
 
+def _is_download_task(task: Task) -> bool:
+    text = f"{task.task_type} {task.description}".lower()
+    return bool(
+        re.search(r"https?://", text)
+        and any(word in text for word in ("download", "crawl", "scrape", "save", "html", "markdown", ".md"))
+    )
+
+
 class BiddingEngine:
     def __init__(self, bedrock_client) -> None:
         self.bedrock_client = bedrock_client
 
     def _single_bid(self, task: Task, agent: AgentProfile) -> Bid:
+        if "web-download" in set(agent.specs.capabilities):
+            if _is_download_task(task):
+                bid = Bid(
+                    agent_id=agent.profile_name,
+                    confidence=0.99,
+                    cost_estimate_usd=0.0,
+                    latency_estimate_s=min(max(agent.specs.avg_latency_s, 1.0), task.constraints.max_latency),
+                    reasoning="I can crawl linked web pages and write fetched content to local HTML/Markdown files.",
+                    raw_text="heuristic_web_download_bid",
+                )
+                logger.info(
+                    "  BID  %-22s  conf=%.2f  est=$%.4f  lat=%.1fs  | %s",
+                    agent.profile_name,
+                    bid.confidence,
+                    bid.cost_estimate_usd,
+                    bid.latency_estimate_s,
+                    bid.reasoning[:80],
+                )
+                return bid
+            return self._fallback_bid(agent, "web-download profile only bids on URL download/crawl tasks")
+
         response = self.bedrock_client.converse(
             modelId=_target_model(agent),
             system=[{"text": agent.system_prompt}] if agent.system_prompt else [],
