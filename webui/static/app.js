@@ -623,8 +623,29 @@ const drawerTitle      = document.getElementById('drawerTitle');
 const drawerStateBadge = document.getElementById('drawerStateBadge');
 const drawerBody       = document.getElementById('drawerBody');
 const btnDrawerClose   = document.getElementById('btnDrawerClose');
+const drawerResizeHandle = document.getElementById('drawerResizeHandle');
+const DRAWER_WIDTH_KEY = 'taskexchange.drawer.width';
+const DRAWER_MIN_WIDTH = 420;
+const DRAWER_MAX_VW = 0.92;
+
+function clampDrawerWidth(width) {
+  const maxWidth = Math.max(DRAWER_MIN_WIDTH, Math.floor(window.innerWidth * DRAWER_MAX_VW));
+  return Math.min(Math.max(width, DRAWER_MIN_WIDTH), maxWidth);
+}
+
+function setDrawerWidth(width) {
+  const next = clampDrawerWidth(width);
+  drawer.style.setProperty('--drawer-width', `${next}px`);
+  return next;
+}
+
+function restoreDrawerWidth() {
+  const saved = parseInt(localStorage.getItem(DRAWER_WIDTH_KEY) || '', 10);
+  setDrawerWidth(Number.isFinite(saved) ? saved : 520);
+}
 
 function openDrawer(taskId) {
+  restoreDrawerWidth();
   state.openDrawerTaskId = taskId;
   // Show drawer immediately with a loading state
   drawerTitle.textContent = 'Loading…';
@@ -664,6 +685,32 @@ drawerBackdrop.addEventListener('click', closeDrawer);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && drawer.classList.contains('is-open')) closeDrawer();
 });
+window.addEventListener('resize', () => {
+  const current = drawer.getBoundingClientRect().width || 520;
+  localStorage.setItem(DRAWER_WIDTH_KEY, String(setDrawerWidth(current)));
+});
+
+if (drawerResizeHandle) {
+  drawerResizeHandle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    drawer.classList.add('is-resizing');
+    drawerResizeHandle.setPointerCapture(e.pointerId);
+  });
+  drawerResizeHandle.addEventListener('pointermove', (e) => {
+    if (!drawer.classList.contains('is-resizing')) return;
+    const width = window.innerWidth - e.clientX;
+    setDrawerWidth(width);
+  });
+  drawerResizeHandle.addEventListener('pointerup', (e) => {
+    if (!drawer.classList.contains('is-resizing')) return;
+    drawer.classList.remove('is-resizing');
+    localStorage.setItem(DRAWER_WIDTH_KEY, String(Math.round(drawer.getBoundingClientRect().width)));
+    drawerResizeHandle.releasePointerCapture(e.pointerId);
+  });
+  drawerResizeHandle.addEventListener('pointercancel', () => {
+    drawer.classList.remove('is-resizing');
+  });
+}
 
 async function fetchDetail(taskId) {
   try {
@@ -699,11 +746,12 @@ function renderDetail(detail) {
   drawerStateBadge.textContent = STATE_LABELS[stateRaw] || stateRaw;
   drawerStateBadge.className = `drawer-state-badge state-${stateRaw}`;
 
-  const sections = [];
+  const chatSections = [];
+  const detailSections = [];
 
   // ── Description ──────────────────────────────────────────────────────────
-  sections.push(section('Description',
-    `<p class="detail-description">${escHtml(payload.description || task.description || '—')}</p>`
+  chatSections.push(section('User Request',
+    `<div class="chat-message role-user"><div class="chat-avatar">You</div><div class="chat-bubble">${escHtml(payload.description || task.description || '—')}</div></div>`
   ));
 
   // ── Execution Summary ─────────────────────────────────────────────────────
@@ -721,7 +769,7 @@ function renderDetail(detail) {
     ? `<div class="fabrication-warning">⚠ Fabrication detected — agent may have generated stats without accessing the source. Reputation penalised.</div>`
     : '';
 
-  sections.push(section('Execution Summary', `
+  detailSections.push(section('Execution Summary', `
     <div class="summary-grid">
       <div class="summary-item wide">
         <div class="summary-label">Winner Agent</div>
@@ -761,7 +809,7 @@ function renderDetail(detail) {
 
   const contractVerdict = last_run?.contract_verdict || last_run?.result?.contract_verdict || null;
   if (stateRaw === 'failed' && contractVerdict?.reasons?.length) {
-    sections.push(section('Why This Failed', `
+    chatSections.push(section('Why This Failed', `
       <div class="failure-reason-box">
         <div class="failure-reason-title">Contract verdict: ${escHtml(contractVerdict.status || 'failed')}</div>
         <ul>
@@ -775,7 +823,7 @@ function renderDetail(detail) {
   if (winner_profile) {
     const caps = (winner_profile.specs?.capabilities || [])
       .map(c => `<span class="badge badge-cap">${escHtml(c)}</span>`).join('');
-    sections.push(section('Agent Profile', `
+    detailSections.push(section('Agent Profile', `
       <div class="agent-box">
         <div class="agent-name">${escHtml(winner_profile.profile_name)}</div>
         ${winner_profile.description ? `<div class="agent-desc">${escHtml(winner_profile.description)}</div>` : ''}
@@ -804,9 +852,9 @@ function renderDetail(detail) {
   }
 
   // ── Live Execution Cockpit ───────────────────────────────────────────────
-  sections.push(section('Live Execution', renderCockpit(events, questions, open_question, task.id)));
+  chatSections.push(section('Chat', renderCockpit(events, questions, open_question, task.id)));
   if (stateRaw === 'awaiting_approval') {
-    sections.push(section('Plan Approval', `
+    chatSections.push(section('Plan Approval', `
       <div class="question-card">
         <div class="question-title">Plan is ready</div>
         <div class="question-body">Approve to convert this task to agent mode and execute it, or reject to close it.</div>
@@ -818,7 +866,7 @@ function renderDetail(detail) {
     `));
   }
   if (stateRaw === 'completed' || stateRaw === 'failed' || stateRaw === 'archived') {
-    sections.push(section('Task Management', `
+    chatSections.push(section('Task Management', `
       <div class="question-card task-management-card">
         <div class="question-title">${stateRaw === 'archived' ? 'Archived task actions' : 'Task actions'}</div>
         <div class="question-body">Archive keeps this task on the board for reference. Delete removes its board metadata and source task JSON, but leaves workspace files on disk.</div>
@@ -831,12 +879,12 @@ function renderDetail(detail) {
   }
 
   // ── Artifacts ────────────────────────────────────────────────────────────
-  sections.push(section('Artifacts', renderArtifacts(artifacts, contractVerdict)));
+  chatSections.push(section('Artifacts', renderArtifacts(artifacts, contractVerdict)));
 
   // ── Output ────────────────────────────────────────────────────────────────
   const outputText = task.output_text || last_run?.result?.output_text || '';
-  sections.push(section('Output', outputText
-    ? `<div class="output-box">${escHtml(outputText)}</div>`
+  chatSections.push(section('Output', outputText
+    ? `<div class="chat-message role-agent"><div class="chat-avatar">Agent</div><div class="chat-bubble output-chat">${escHtml(outputText)}</div></div>`
     : `<div class="output-box output-empty">No output yet${stateRaw === 'queued' ? ' — task has not been run' : ''}.${stateRaw === 'failed' ? ' Task failed, check the timeline for details.' : ''}</div>`
   ));
 
@@ -861,7 +909,7 @@ function renderDetail(detail) {
       </tr>
     `).join('');
 
-    sections.push(section('Stage Pipeline', `
+    detailSections.push(section('Stage Pipeline', `
       <div class="stage-pipeline">${pipelineHtml}</div>
       <table class="stage-table">
         <thead>
@@ -887,7 +935,7 @@ function renderDetail(detail) {
         ${s.likely_fabrication ? '<td style="color:#E74C3C">⚠ fabricated</td>' : '<td>—</td>'}
       </tr>
     `).join('');
-    sections.push(section('Subtask Runs', `
+    detailSections.push(section('Subtask Runs', `
       <table class="stage-table">
         <thead><tr><th>Type</th><th>Status</th><th>Agent</th><th>Score</th><th>Cost</th><th>Flags</th></tr></thead>
         <tbody>${rows}</tbody>
@@ -907,7 +955,7 @@ function renderDetail(detail) {
         <td>${b.latency_estimate_s?.toFixed(1) ?? '—'}s</td>
       </tr>`;
     }).join('');
-    sections.push(section(`Auction Bids (${bids.length} agents)`, `
+    detailSections.push(section(`Auction Bids (${bids.length} agents)`, `
       <table class="stage-table">
         <thead><tr><th>Agent</th><th>Confidence</th><th>Est. Cost</th><th>Est. Latency</th></tr></thead>
         <tbody>${rows}</tbody>
@@ -938,14 +986,46 @@ function renderDetail(detail) {
         </div>
       `;
     }).join('');
-    sections.push(section('State Timeline', `<div class="timeline">${items}</div>`));
+    detailSections.push(section('State Timeline', `<div class="timeline">${items}</div>`));
   }
 
   // Render all sections
-  drawerBody.innerHTML = sections.join('');
+  drawerBody.innerHTML = renderDrawerTabs(chatSections, detailSections);
   bindQuestionForm(task.id, open_question);
   bindPlanApproval(task.id, stateRaw);
   bindTaskManagement(task.id, stateRaw);
+  bindDrawerTabs();
+}
+
+function renderDrawerTabs(chatSections, detailSections) {
+  return `
+    <div class="drawer-tabs" role="tablist">
+      <button class="drawer-tab is-active" data-drawer-tab="chat" type="button">Conversation</button>
+      <button class="drawer-tab" data-drawer-tab="details" type="button">Run Details</button>
+    </div>
+    <div class="drawer-tab-panel chat-panel is-active" data-drawer-panel="chat">
+      <div class="conversation-shell">
+        ${chatSections.join('')}
+      </div>
+    </div>
+    <div class="drawer-tab-panel" data-drawer-panel="details">
+      <div class="details-shell">
+        ${detailSections.length ? detailSections.join('') : '<div class="cockpit-empty">No run details yet.</div>'}
+      </div>
+    </div>
+  `;
+}
+
+function bindDrawerTabs() {
+  const tabs = [...drawerBody.querySelectorAll('.drawer-tab')];
+  const panels = [...drawerBody.querySelectorAll('.drawer-tab-panel')];
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.drawerTab;
+      tabs.forEach(t => t.classList.toggle('is-active', t === tab));
+      panels.forEach(panel => panel.classList.toggle('is-active', panel.dataset.drawerPanel === target));
+    });
+  });
 }
 
 function section(title, content) {
@@ -973,14 +1053,18 @@ function renderCockpit(events, questions, openQuestion, taskId) {
   const answeredHtml = questions
     .filter(q => q.status === 'answered' && q.answer)
     .map(q => `
-      <div class="event-row role-user">
-        <div class="event-meta">You answered</div>
-        <div class="event-content">${escHtml(q.answer)}</div>
+      <div class="chat-message role-user">
+        <div class="chat-avatar">You</div>
+        <div class="chat-bubble">
+          <div class="chat-label">Answer</div>
+          ${escHtml(q.answer)}
+        </div>
       </div>
     `).join('');
 
-  const rows = events.length
-    ? events.map(renderEventRow).join('')
+  const chatEvents = events.filter(isChatEvent);
+  const rows = chatEvents.length
+    ? chatEvents.map(renderEventRow).join('')
     : '<div class="cockpit-empty">No live events yet. Run the task to stream execution here.</div>';
 
   return `
@@ -992,6 +1076,16 @@ function renderCockpit(events, questions, openQuestion, taskId) {
       </div>
     </div>
   `;
+}
+
+function isChatEvent(event) {
+  const type = event.event_type || '';
+  return ![
+    'bid_received',
+    'stage_winner',
+    'auctioned',
+    'in_progress',
+  ].includes(type);
 }
 
 function renderArtifacts(artifacts, verdict) {
@@ -1046,11 +1140,10 @@ function renderArtifacts(artifacts, verdict) {
 
 function renderEventRow(event) {
   const metadata = event.metadata || {};
-  const title = [
-    event.event_type || 'event',
-    event.stage ? `stage=${event.stage}` : '',
-    event.agent_id ? `agent=${event.agent_id}` : '',
-  ].filter(Boolean).join(' · ');
+  const type = event.event_type || 'event';
+  const isUser = (event.role || '') === 'user' || type === 'user_answer';
+  const isAgentText = ['turn_output', 'summary_completed', 'task_output', 'needs_input'].includes(type);
+  const title = readableEventTitle(event);
   const ts = event.created_at ? new Date(event.created_at).toLocaleTimeString() : '';
   const metrics = [
     metadata.turn ? `turn ${metadata.turn}` : '',
@@ -1060,16 +1153,68 @@ function renderEventRow(event) {
     metadata.output_tokens != null ? `${metadata.output_tokens} out` : '',
   ].filter(Boolean).join(' · ');
   const content = event.content || summarizeEventMetadata(metadata);
-  return `
-    <div class="event-row role-${escHtml(event.role || 'system')}">
-      <div class="event-meta">
-        <span>${escHtml(title)}</span>
-        ${ts ? `<span>${escHtml(ts)}</span>` : ''}
+  if (isUser || isAgentText) {
+    return `
+      <div class="chat-message role-${isUser ? 'user' : 'agent'}">
+        <div class="chat-avatar">${isUser ? 'You' : 'Agent'}</div>
+        <div class="chat-bubble">
+          <div class="chat-label">
+            <span>${escHtml(title)}</span>
+            ${ts ? `<span>${escHtml(ts)}</span>` : ''}
+          </div>
+          ${content ? `<div>${escHtml(content)}</div>` : ''}
+          ${metrics ? `<div class="event-metrics">${escHtml(metrics)}</div>` : ''}
+        </div>
       </div>
-      ${content ? `<div class="event-content">${escHtml(content)}</div>` : ''}
+    `;
+  }
+
+  return `
+    <div class="tool-call-card">
+      <div class="tool-call-header">
+        <span class="tool-call-icon">${escHtml(toolIconFor(type))}</span>
+        <span>${escHtml(title)}</span>
+        ${ts ? `<span class="tool-call-time">${escHtml(ts)}</span>` : ''}
+      </div>
+      ${content ? `<div class="tool-call-content">${escHtml(content)}</div>` : ''}
       ${metrics ? `<div class="event-metrics">${escHtml(metrics)}</div>` : ''}
     </div>
   `;
+}
+
+function readableEventTitle(event) {
+  const type = event.event_type || 'event';
+  const stage = event.stage ? ` · ${event.stage}` : '';
+  const agent = event.agent_id ? ` · ${event.agent_id}` : '';
+  const labels = {
+    task_started: 'Task started',
+    task_plan_created: 'Plan',
+    stage_started: 'Stage started',
+    retrieval_result: 'Retrieved source',
+    workspace_ready: 'Workspace ready',
+    download_saved: 'Saved file',
+    download_failed: 'Download failed',
+    artifact_created: 'Artifact created',
+    summary_completed: 'Summary',
+    verifying: 'Verifying',
+    completed: 'Completed',
+    failed: 'Failed',
+    needs_input: 'Needs input',
+    task_output: 'Final output',
+    turn_started: 'Thinking',
+    turn_output: 'Agent response',
+    user_answer: 'Answer',
+  };
+  return `${labels[type] || type}${stage}${agent}`;
+}
+
+function toolIconFor(type) {
+  if (type.includes('download') || type === 'artifact_created') return 'file';
+  if (type.includes('retrieval')) return 'web';
+  if (type.includes('plan')) return 'plan';
+  if (type.includes('verify')) return 'check';
+  if (type.includes('failed')) return '!';
+  return 'tool';
 }
 
 function summarizeEventMetadata(metadata) {
